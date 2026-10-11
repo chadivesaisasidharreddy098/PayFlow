@@ -1,0 +1,33 @@
+# ==============================================================================
+# PayFlow Application Configuration - Development Profile
+# ==============================================================================
+
+http:
+  port: "8081"
+  host: "0.0.0.0"
+  basePath: "/api/v1"
+
+db:
+  host: "localhost"
+  port: "3306"
+  database: "payflow_db"
+  user: "root"
+  password: "sasidhar@984S" # Set at runtime or via secure properties
+  connectionTimeout: "5000"
+  maxPoolSize: "20"
+  minIdle: "5"
+
+jwt:
+  issuer: "https://api.payflow.fintech.com"
+  expirationMinutes: "60"
+  secret: "payflow-super-secret-dev-jwt-key-2026-financial-token"
+
+mock:
+  paymentGateway:
+    host: "localhost"
+    port: "8081"
+    basePath: "/mock/v1/gateway"
+  notificationService:
+    host: "localhost"
+    port: "8081"
+    basePath: "/mock/v1/notifications"

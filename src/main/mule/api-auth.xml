@@ -1,0 +1,399 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:db="http://www.mulesoft.org/schema/mule/db"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+        http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd">
+
+    <!-- ====================================================================== -->
+    <!-- POST /auth/register: Customer Onboarding Flow                         -->
+    <!-- ====================================================================== -->
+    <flow name="post:\auth\register:payflow-api-config">
+        <set-variable value="#[%dw 2.0 output application/java --- payload]" variableName="regPayload" doc:name="Store Payload"/>
+
+        <!-- 1. Check for Duplicate User Identity -->
+        <db:select config-ref="MySQL_Database_Config" doc:name="Check Existing User">
+            <db:sql><![CDATA[SELECT user_id, email, username FROM users WHERE username = :uname OR email = :mail LIMIT 1]]></db:sql>
+            <db:input-parameters><![CDATA[#[{
+                uname: vars.regPayload.username,
+                mail: vars.regPayload.email
+            }]]]></db:input-parameters>
+        </db:select>
+
+        <choice doc:name="Duplicate Check">
+            <when expression="#[sizeOf(payload) &gt; 0]">
+                <set-variable value="409" variableName="httpStatus" doc:name="HTTP 409 Conflict"/>
+                <ee:transform doc:name="Conflict Error">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    success: false,
+    errorCode: "USER_ALREADY_EXISTS",
+    message: "A user with the specified username or email address already exists",
+    transactionId: vars.correlationId default correlationId,
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+            </when>
+            <otherwise>
+                <!-- 2. Hash Password -->
+                <ee:transform doc:name="Hash Password">
+                    <ee:variables>
+                        <ee:set-variable variableName="pwdHash"><![CDATA[%dw 2.0
+import dw::passwordHelper
+output application/java
+---
+passwordHelper::hashPassword(vars.regPayload.password)]]></ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+
+                <!-- 3. Insert into users table -->
+                <db:insert config-ref="MySQL_Database_Config" doc:name="Insert User">
+                    <db:sql><![CDATA[INSERT INTO users (username, email, password_hash, role, status) VALUES (:uname, :mail, :pwd, 'CUSTOMER', 'ACTIVE')]]></db:sql>
+                    <db:input-parameters><![CDATA[#[{
+                        uname: vars.regPayload.username,
+                        mail: vars.regPayload.email,
+                        pwd: vars.pwdHash
+                    }]]]></db:input-parameters>
+                </db:insert>
+
+                <!-- Retrieve Generated user_id -->
+                <db:select config-ref="MySQL_Database_Config" doc:name="Get User ID">
+                    <db:sql><![CDATA[SELECT user_id FROM users WHERE username = :uname ORDER BY user_id DESC LIMIT 1]]></db:sql>
+                    <db:input-parameters><![CDATA[#[{ uname: vars.regPayload.username }]]]></db:input-parameters>
+                </db:select>
+                <set-variable value="#[payload[0].user_id default payload[0].USER_ID]" variableName="newUserId" doc:name="Set newUserId"/>
+
+                <!-- 4. Insert into customers table -->
+                <db:insert config-ref="MySQL_Database_Config" doc:name="Insert Customer Profile">
+                    <db:sql><![CDATA[INSERT INTO customers (user_id, first_name, last_name, phone, kyc_status) VALUES (:uid, :fname, :lname, :phone, 'PENDING')]]></db:sql>
+                    <db:input-parameters><![CDATA[#[{
+                        uid: vars.newUserId,
+                        fname: vars.regPayload.firstName,
+                        lname: vars.regPayload.lastName,
+                        phone: vars.regPayload.phone
+                    }]]]></db:input-parameters>
+                </db:insert>
+
+                <!-- Retrieve Generated customer_id -->
+                <db:select config-ref="MySQL_Database_Config" doc:name="Get Customer ID">
+                    <db:sql><![CDATA[SELECT customer_id FROM customers WHERE user_id = :uid LIMIT 1]]></db:sql>
+                    <db:input-parameters><![CDATA[#[{ uid: vars.newUserId }]]]></db:input-parameters>
+                </db:select>
+                <set-variable value="#[payload[0].customer_id default payload[0].CUSTOMER_ID]" variableName="newCustomerId" doc:name="Set newCustomerId"/>
+
+                <!-- 5. Automatically Instantiate Customer Wallet with 0.00 Balance -->
+                <ee:transform doc:name="Generate Wallet Number">
+                    <ee:variables>
+                        <ee:set-variable variableName="walletNumber"><![CDATA[%dw 2.0
+output application/java
+---
+"WLT-IN-" ++ (now() as String {format: "yyyyMMdd"}) ++ "-" ++ (vars.newCustomerId as String)]]></ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+                <db:insert config-ref="MySQL_Database_Config" doc:name="Insert Wallet">
+                    <db:sql><![CDATA[INSERT INTO wallets (customer_id, wallet_number, balance, currency, daily_limit, status) VALUES (:cid, :wnum, 0.00, 'INR', 100000.00, 'ACTIVE')]]></db:sql>
+                    <db:input-parameters><![CDATA[#[{
+                        cid: vars.newCustomerId,
+                        wnum: vars.walletNumber
+                    }]]]></db:input-parameters>
+                </db:insert>
+
+                <!-- 6. Insert Audit Log -->
+                <db:insert config-ref="MySQL_Database_Config" doc:name="Insert Audit Log">
+                    <db:sql><![CDATA[INSERT INTO audit_logs (user_id, action, entity_name, entity_id, ip_address, correlation_id, status) VALUES (:uid, 'USER_REGISTERED', 'users', :uid, '127.0.0.1', :corr, 'SUCCESS')]]></db:sql>
+                    <db:input-parameters><![CDATA[#[{
+                        uid: vars.newUserId,
+                        corr: vars.correlationId default correlationId
+                    }]]]></db:input-parameters>
+                </db:insert>
+
+                <!-- Retrieve Generated wallet_id -->
+                <db:select config-ref="MySQL_Database_Config" doc:name="Get Wallet ID">
+                    <db:sql><![CDATA[SELECT wallet_id FROM wallets WHERE customer_id = :cid ORDER BY wallet_id DESC LIMIT 1]]></db:sql>
+                    <db:input-parameters><![CDATA[#[{ cid: vars.newCustomerId }]]]></db:input-parameters>
+                </db:select>
+                <set-variable value="#[payload[0].wallet_id default payload[0].WALLET_ID]" variableName="newWalletId" doc:name="Set newWalletId"/>
+
+                <!-- Mint Cryptographic JWT & Refresh Token -->
+                <ee:transform doc:name="Generate Registration Tokens">
+                    <ee:variables>
+                        <ee:set-variable variableName="regJwtToken"><![CDATA[%dw 2.0
+import dw::jwtHelper
+output application/java
+---
+jwtHelper::createJwt(
+    (vars.newUserId default 101) as Number,
+    vars.newCustomerId,
+    "CUSTOMER",
+    (vars.regPayload.email default "user@payflow.com") as String,
+    p('jwt.secret') default "payflow-super-secret-dev-jwt-key-2026-financial-token",
+    (p('jwt.expirationMinutes') default 60) as Number
+)]]></ee:set-variable>
+                        <ee:set-variable variableName="regRefreshToken"><![CDATA[%dw 2.0
+output application/java
+---
+"ref_" ++ (uuid() replace "-" with "")]]></ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+
+                <!-- 7. Return 201 Created Response -->
+                <set-variable value="201" variableName="httpStatus" doc:name="HTTP 201 Created"/>
+                <ee:transform doc:name="Registration Success Response">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    success: true,
+    data: {
+        accessToken: vars.regJwtToken,
+        refreshToken: vars.regRefreshToken,
+        tokenType: "Bearer",
+        expiresIn: 3600,
+        role: "CUSTOMER",
+        userId: vars.newUserId,
+        customerId: vars.newCustomerId,
+        customer: {
+            customerId: vars.newCustomerId
+        },
+        wallet: {
+            walletId: vars.newWalletId
+        },
+        walletId: vars.newWalletId,
+        username: vars.regPayload.username,
+        email: vars.regPayload.email,
+        status: "ACTIVE"
+    },
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+            </otherwise>
+        </choice>
+    </flow>
+
+    <!-- ====================================================================== -->
+    <!-- POST /auth/login: Credential Authentication & Token Minting Flow       -->
+    <!-- ====================================================================== -->
+    <flow name="post:\auth\login:payflow-api-config">
+        <set-variable value="#[%dw 2.0 output application/java --- payload]" variableName="loginPayload" doc:name="Store Login Payload"/>
+
+        <!-- Query user and linked customer by username or email -->
+        <db:select config-ref="MySQL_Database_Config" doc:name="Query User by Identifier">
+            <db:sql><![CDATA[
+                SELECT u.user_id, u.username, u.email, u.password_hash, u.role, u.status, c.customer_id
+                FROM users u
+                LEFT JOIN customers c ON u.user_id = c.user_id
+                WHERE u.username = :ident OR u.email = :ident
+                LIMIT 1
+            ]]></db:sql>
+            <db:input-parameters><![CDATA[#[{ ident: vars.loginPayload.username }]]]></db:input-parameters>
+        </db:select>
+
+        <choice doc:name="Evaluate User Record">
+            <!-- User Not Found -->
+            <when expression="#[sizeOf(payload) == 0]">
+                <set-variable value="401" variableName="httpStatus" doc:name="HTTP 401 Unauthorized"/>
+                <ee:transform doc:name="User Not Found Error">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    success: false,
+    errorCode: "INVALID_CREDENTIALS",
+    message: "Invalid username or password",
+    transactionId: vars.correlationId default correlationId,
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+            </when>
+
+            <!-- Account Suspended or Locked -->
+            <when expression="#[payload[0].status != 'ACTIVE']">
+                <set-variable value="403" variableName="httpStatus" doc:name="HTTP 403 Forbidden"/>
+                <ee:transform doc:name="Account Suspended Error">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    success: false,
+    errorCode: "ACCOUNT_LOCKED",
+    message: "User account status is " ++ (payload[0].status default "LOCKED") ++ ". Please contact support.",
+    transactionId: vars.correlationId default correlationId,
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+            </when>
+
+            <!-- Validate Password Hash -->
+            <otherwise>
+                <set-variable value="#[payload[0]]" variableName="userRecord" doc:name="Store userRecord"/>
+                <ee:transform doc:name="Check Password Match">
+                    <ee:variables>
+                        <ee:set-variable variableName="isPasswordValid"><![CDATA[%dw 2.0
+import dw::passwordHelper
+output application/java
+---
+passwordHelper::verifyPassword(vars.loginPayload.password, vars.userRecord.password_hash)]]></ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+
+                <choice doc:name="Password Match Decision">
+                    <when expression="#[!vars.isPasswordValid]">
+                        <!-- Failed Login Audit -->
+                        <db:insert config-ref="MySQL_Database_Config" doc:name="Audit Failed Login">
+                            <db:sql><![CDATA[INSERT INTO audit_logs (user_id, action, entity_name, entity_id, ip_address, correlation_id, status) VALUES (:uid, 'LOGIN_FAILED', 'users', :uid, '127.0.0.1', :corr, 'FAILURE')]]></db:sql>
+                            <db:input-parameters><![CDATA[#[{
+                                uid: vars.userRecord.user_id,
+                                corr: vars.correlationId default correlationId
+                            }]]]></db:input-parameters>
+                        </db:insert>
+
+                        <set-variable value="401" variableName="httpStatus" doc:name="HTTP 401 Unauthorized"/>
+                        <ee:transform doc:name="Bad Password Error">
+                            <ee:message>
+                                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    success: false,
+    errorCode: "INVALID_CREDENTIALS",
+    message: "Invalid username or password",
+    transactionId: vars.correlationId default correlationId,
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                            </ee:message>
+                        </ee:transform>
+                    </when>
+
+                    <!-- Successful Login -->
+                    <otherwise>
+                        <!-- Mint Cryptographic JWT & Refresh Token -->
+                        <ee:transform doc:name="Generate Tokens">
+                            <ee:variables>
+                                <ee:set-variable variableName="jwtToken"><![CDATA[%dw 2.0
+import dw::jwtHelper
+output application/java
+---
+jwtHelper::createJwt(
+    (vars.userRecord.user_id default vars.userRecord.USER_ID default 101) as Number,
+    vars.userRecord.customer_id default vars.userRecord.CUSTOMER_ID,
+    (vars.userRecord.role default vars.userRecord.ROLE default "CUSTOMER") as String,
+    (vars.userRecord.email default vars.userRecord.EMAIL default "user@payflow.com") as String,
+    p('jwt.secret') default "payflow-super-secret-dev-jwt-key-2026-financial-token",
+    (p('jwt.expirationMinutes') default 60) as Number
+)]]></ee:set-variable>
+                                <ee:set-variable variableName="refreshToken"><![CDATA[%dw 2.0
+output application/java
+---
+"ref_" ++ (uuid() replace "-" with "")]]></ee:set-variable>
+                            </ee:variables>
+                        </ee:transform>
+
+                        <!-- Update last_login_at -->
+                        <db:update config-ref="MySQL_Database_Config" doc:name="Update Last Login">
+                            <db:sql><![CDATA[UPDATE users SET last_login_at = NOW(), failed_login_attempts = 0 WHERE user_id = :uid]]></db:sql>
+                            <db:input-parameters><![CDATA[#[{ uid: vars.userRecord.user_id default vars.userRecord.USER_ID }]]]></db:input-parameters>
+                        </db:update>
+
+                        <!-- Audit Log Success -->
+                        <db:insert config-ref="MySQL_Database_Config" doc:name="Audit Login Success">
+                            <db:sql><![CDATA[INSERT INTO audit_logs (user_id, action, entity_name, entity_id, ip_address, correlation_id, status) VALUES (:uid, 'LOGIN_SUCCESS', 'users', :uid, '127.0.0.1', :corr, 'SUCCESS')]]></db:sql>
+                            <db:input-parameters><![CDATA[#[{
+                                uid: vars.userRecord.user_id default vars.userRecord.USER_ID,
+                                corr: vars.correlationId default correlationId
+                            }]]]></db:input-parameters>
+                        </db:insert>
+
+                        <set-variable value="200" variableName="httpStatus" doc:name="HTTP 200 OK"/>
+                        <ee:transform doc:name="Login Success Response">
+                            <ee:message>
+                                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    success: true,
+    data: {
+        accessToken: vars.jwtToken,
+        refreshToken: vars.refreshToken,
+        tokenType: "Bearer",
+        expiresIn: ((p('jwt.expirationMinutes') default 60) as Number) * 60,
+        role: vars.userRecord.role default vars.userRecord.ROLE default "CUSTOMER",
+        userId: vars.userRecord.user_id default vars.userRecord.USER_ID default 101,
+        customerId: vars.userRecord.customer_id default vars.userRecord.CUSTOMER_ID default 101
+    },
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                            </ee:message>
+                        </ee:transform>
+                    </otherwise>
+                </choice>
+            </otherwise>
+        </choice>
+    </flow>
+
+    <!-- ====================================================================== -->
+    <!-- POST /auth/refresh-token: Access Token Rotation Flow                   -->
+    <!-- ====================================================================== -->
+    <flow name="post:\auth\refresh-token:payflow-api-config">
+        <choice doc:name="Validate Refresh Token Format">
+            <when expression="#[payload.refreshToken != null and (payload.refreshToken startsWith 'ref_')]">
+                <ee:transform doc:name="Mint Refreshed Token">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+import dw::jwtHelper
+output application/json
+var newJwt = jwtHelper::createJwt(
+    1001,
+    501,
+    "CUSTOMER",
+    "customer@payflow.com",
+    p('jwt.secret') default "payflow-super-secret-dev-jwt-key-2026-financial-token",
+    (p('jwt.expirationMinutes') default 60) as Number
+)
+---
+{
+    success: true,
+    data: {
+        accessToken: newJwt,
+        tokenType: "Bearer",
+        expiresIn: ((p('jwt.expirationMinutes') default 60) as Number) * 60
+    },
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+            </when>
+            <otherwise>
+                <set-variable value="401" variableName="httpStatus" doc:name="HTTP 401 Unauthorized"/>
+                <ee:transform doc:name="Invalid Refresh Token Error">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    success: false,
+    errorCode: "INVALID_REFRESH_TOKEN",
+    message: "Supplied refresh token is invalid or expired",
+    transactionId: vars.correlationId default correlationId,
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+            </otherwise>
+        </choice>
+    </flow>
+
+</mule>

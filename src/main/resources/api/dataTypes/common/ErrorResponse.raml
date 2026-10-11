@@ -1,0 +1,25 @@
+#%RAML 1.0 DataType
+description: Standard PayFlow error response format
+type: object
+properties:
+  success:
+    description: Indicates whether the API call succeeded
+    type: boolean
+    example: false
+  errorCode:
+    description: Standard application error code
+    type: string
+    example: "INSUFFICIENT_BALANCE"
+  message:
+    description: Human-readable error description
+    type: string
+    example: "Insufficient wallet balance"
+  transactionId:
+    description: Associated transaction ID or correlation reference
+    type: string
+    required: false
+    example: "TXN-100234"
+  timestamp:
+    description: ISO 8601 UTC timestamp of error occurrence
+    type: string
+    example: "2026-10-06T17:30:00Z"

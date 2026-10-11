@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd
+        http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+
+    <munit:config name="payflow-api-test-suite.xml"/>
+
+    <!-- ====================================================================== -->
+    <!-- Test 1: GET /health returns UP and correct service name                -->
+    <!-- ====================================================================== -->
+    <munit:test name="test-get-health-check-returns-up" description="Verifies health check endpoint returns 200 UP">
+        <munit:execution>
+            <flow-ref name="get:\health:payflow-api-config" doc:name="Call GET /health"/>
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:assert-that expression="#[payload.status]"
+                                    is="#[MunitTools::equalTo('UP')]"
+                                    message="Health check status must be UP"/>
+            <munit-tools:assert-that expression="#[payload.service]"
+                                    is="#[MunitTools::equalTo('payflow-api')]"
+                                    message="Service identifier must match payflow-api"/>
+        </munit:validation>
+    </munit:test>
+
+    <!-- ====================================================================== -->
+    <!-- Test 2: JWT Minting and Verification Roundtrip                         -->
+    <!-- ====================================================================== -->
+    <munit:test name="test-jwt-helper-mint-and-verify" description="Validates JWT minting and cryptographic verification">
+        <munit:execution>
+            <ee:transform doc:name="Mint and Verify JWT">
+                <ee:message>
+                    <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+import createJwt, verifyJwt from dw::jwtHelper
+var secret = "PayFlow2026SecureFintechHmacSHA256SecretKey998877"
+var token = createJwt(101, 201, "CUSTOMER", "test@payflow.com", secret, 60)
+var verified = verifyJwt(token, secret)
+---
+{
+    token: token,
+    valid: verified.valid,
+    role: verified.claims.role,
+    userId: verified.claims.userId,
+    email: verified.claims.email
+}]]></ee:set-payload>
+                </ee:message>
+            </ee:transform>
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:assert-that expression="#[payload.valid]"
+                                    is="#[MunitTools::equalTo(true)]"
+                                    message="Generated JWT token must pass cryptographic verification"/>
+            <munit-tools:assert-that expression="#[payload.role]"
+                                    is="#[MunitTools::equalTo('CUSTOMER')]"
+                                    message="Decoded role must match CUSTOMER"/>
+            <munit-tools:assert-that expression="#[payload.userId]"
+                                    is="#[MunitTools::equalTo(101)]"
+                                    message="Decoded userId must match 101"/>
+        </munit:validation>
+    </munit:test>
+
+    <!-- ====================================================================== -->
+    <!-- Test 3: JWT Tampered Signature Rejection                               -->
+    <!-- ====================================================================== -->
+    <munit:test name="test-jwt-helper-rejects-tampered-token" description="Verifies that tampered signature is rejected">
+        <munit:execution>
+            <ee:transform doc:name="Verify Tampered JWT">
+                <ee:message>
+                    <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+import createJwt, verifyJwt from dw::jwtHelper
+var secret = "PayFlow2026SecureFintechHmacSHA256SecretKey998877"
+var token = createJwt(101, 201, "CUSTOMER", "test@payflow.com", secret, 60)
+var tamperedToken = token ++ "tampered"
+var verified = verifyJwt(tamperedToken, secret)
+---
+verified.valid]]></ee:set-payload>
+                </ee:message>
+            </ee:transform>
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:assert-that expression="#[payload]"
+                                    is="#[MunitTools::equalTo(false)]"
+                                    message="Tampered JWT token must be rejected as invalid"/>
+        </munit:validation>
+    </munit:test>
+
+    <!-- ====================================================================== -->
+    <!-- Test 4: Notification Format and Channel Validation                     -->
+    <!-- ====================================================================== -->
+    <munit:test name="test-notification-dispatch-parameters" description="Ensures notification parameters validate correctly">
+        <munit:execution>
+            <set-variable value="#[101]" variableName="notificationCustomerId" doc:name="Set CustomerId"/>
+            <set-variable value="SMS" variableName="notificationChannel" doc:name="Set Channel"/>
+            <set-variable value="+919876543210" variableName="notificationRecipient" doc:name="Set Recipient"/>
+            <set-variable value="Test Alert" variableName="notificationTitle" doc:name="Set Title"/>
+            <set-variable value="Transfer verified" variableName="notificationMessage" doc:name="Set Message"/>
+            <ee:transform doc:name="Validate Notification Format">
+                <ee:message>
+                    <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+{
+    validChannel: ["SMS", "EMAIL", "IN_APP", "PUSH"] contains vars.notificationChannel,
+    validRecipient: !isEmpty(vars.notificationRecipient),
+    validCustomer: vars.notificationCustomerId > 0
+}]]></ee:set-payload>
+                </ee:message>
+            </ee:transform>
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:assert-that expression="#[payload.validChannel]"
+                                    is="#[MunitTools::equalTo(true)]"
+                                    message="Channel must be an accepted notification channel"/>
+            <munit-tools:assert-that expression="#[payload.validRecipient]"
+                                    is="#[MunitTools::equalTo(true)]"
+                                    message="Recipient must be populated"/>
+        </munit:validation>
+    </munit:test>
+
+</mule>

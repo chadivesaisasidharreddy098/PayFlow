@@ -1,0 +1,203 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+
+    <error-handler name="global-error-handler">
+        <!-- APIKIT:BAD_REQUEST (400) -->
+        <on-error-propagate type="APIKIT:BAD_REQUEST" enableNotifications="true" logException="true" doc:name="On Error - Bad Request">
+            <set-variable value="400" variableName="httpStatus" doc:name="Set HTTP Status 400"/>
+            <ee:transform doc:name="Transform to Standard Error">
+                <ee:message>
+                    <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    success: false,
+    errorCode: "BAD_REQUEST",
+    message: error.description default "Bad request parameters or payload",
+    transactionId: vars.correlationId default correlationId,
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                </ee:message>
+            </ee:transform>
+        </on-error-propagate>
+
+        <!-- APIKIT:NOT_FOUND (404) -->
+        <on-error-propagate type="APIKIT:NOT_FOUND" enableNotifications="true" logException="true" doc:name="On Error - Not Found">
+            <set-variable value="404" variableName="httpStatus" doc:name="Set HTTP Status 404"/>
+            <ee:transform doc:name="Transform to Standard Error">
+                <ee:message>
+                    <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    success: false,
+    errorCode: "RESOURCE_NOT_FOUND",
+    message: error.description default "The requested resource was not found",
+    transactionId: vars.correlationId default correlationId,
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                </ee:message>
+            </ee:transform>
+        </on-error-propagate>
+
+        <!-- APIKIT:METHOD_NOT_ALLOWED (405) -->
+        <on-error-propagate type="APIKIT:METHOD_NOT_ALLOWED" enableNotifications="true" logException="true" doc:name="On Error - Method Not Allowed">
+            <set-variable value="405" variableName="httpStatus" doc:name="Set HTTP Status 405"/>
+            <ee:transform doc:name="Transform to Standard Error">
+                <ee:message>
+                    <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    success: false,
+    errorCode: "METHOD_NOT_ALLOWED",
+    message: "HTTP method not allowed for requested URI",
+    transactionId: vars.correlationId default correlationId,
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                </ee:message>
+            </ee:transform>
+        </on-error-propagate>
+
+        <!-- APIKIT:NOT_ACCEPTABLE (406) -->
+        <on-error-propagate type="APIKIT:NOT_ACCEPTABLE" enableNotifications="true" logException="true" doc:name="On Error - Not Acceptable">
+            <set-variable value="406" variableName="httpStatus" doc:name="Set HTTP Status 406"/>
+            <ee:transform doc:name="Transform to Standard Error">
+                <ee:message>
+                    <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    success: false,
+    errorCode: "NOT_ACCEPTABLE",
+    message: "Requested response format not acceptable",
+    transactionId: vars.correlationId default correlationId,
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                </ee:message>
+            </ee:transform>
+        </on-error-propagate>
+
+        <!-- APIKIT:UNSUPPORTED_MEDIA_TYPE (415) -->
+        <on-error-propagate type="APIKIT:UNSUPPORTED_MEDIA_TYPE" enableNotifications="true" logException="true" doc:name="On Error - Unsupported Media Type">
+            <set-variable value="415" variableName="httpStatus" doc:name="Set HTTP Status 415"/>
+            <ee:transform doc:name="Transform to Standard Error">
+                <ee:message>
+                    <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    success: false,
+    errorCode: "UNSUPPORTED_MEDIA_TYPE",
+    message: "Content-Type header not supported",
+    transactionId: vars.correlationId default correlationId,
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                </ee:message>
+            </ee:transform>
+        </on-error-propagate>
+
+        <!-- APIKIT:NOT_IMPLEMENTED (501) -->
+        <on-error-propagate type="APIKIT:NOT_IMPLEMENTED" enableNotifications="true" logException="true" doc:name="On Error - Not Implemented">
+            <set-variable value="501" variableName="httpStatus" doc:name="Set HTTP Status 501"/>
+            <ee:transform doc:name="Transform to Standard Error">
+                <ee:message>
+                    <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    success: false,
+    errorCode: "NOT_IMPLEMENTED",
+    message: "Requested functionality not implemented",
+    transactionId: vars.correlationId default correlationId,
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                </ee:message>
+            </ee:transform>
+        </on-error-propagate>
+
+        <!-- DB:CONNECTIVITY (503) -->
+        <on-error-propagate type="DB:CONNECTIVITY" enableNotifications="true" logException="true" doc:name="On Error - DB Connectivity">
+            <set-variable value="503" variableName="httpStatus" doc:name="Set HTTP Status 503"/>
+            <ee:transform doc:name="Transform to Standard Error">
+                <ee:message>
+                    <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    success: false,
+    errorCode: "DATABASE_UNAVAILABLE",
+    message: "Database service temporarily unreachable. Please retry shortly.",
+    transactionId: vars.correlationId default correlationId,
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                </ee:message>
+            </ee:transform>
+        </on-error-propagate>
+
+        <!-- SECURITY:UNAUTHORIZED (401) -->
+        <on-error-propagate type="SECURITY:UNAUTHORIZED" enableNotifications="true" logException="true" doc:name="On Error - Unauthorized">
+            <set-variable value="401" variableName="httpStatus" doc:name="Set HTTP Status 401"/>
+            <ee:transform doc:name="Transform to Unauthorized Error">
+                <ee:message>
+                    <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    success: false,
+    errorCode: "UNAUTHORIZED",
+    message: error.description default "Authentication required. Missing, invalid or expired token.",
+    transactionId: vars.correlationId default correlationId,
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                </ee:message>
+            </ee:transform>
+        </on-error-propagate>
+
+        <!-- SECURITY:FORBIDDEN (403) -->
+        <on-error-propagate type="SECURITY:FORBIDDEN" enableNotifications="true" logException="true" doc:name="On Error - Forbidden">
+            <set-variable value="403" variableName="httpStatus" doc:name="Set HTTP Status 403"/>
+            <ee:transform doc:name="Transform to Forbidden Error">
+                <ee:message>
+                    <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    success: false,
+    errorCode: "FORBIDDEN",
+    message: error.description default "Access denied. Insufficient permissions for requested resource.",
+    transactionId: vars.correlationId default correlationId,
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                </ee:message>
+            </ee:transform>
+        </on-error-propagate>
+
+
+        <!-- Generic / Any Error (500) -->
+        <on-error-propagate type="ANY" enableNotifications="true" logException="true" doc:name="On Error - Any">
+            <set-variable value="500" variableName="httpStatus" doc:name="Set HTTP Status 500"/>
+            <ee:transform doc:name="Transform to Standard Error">
+                <ee:message>
+                    <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    success: false,
+    errorCode: "INTERNAL_SERVER_ERROR",
+    message: error.description default "An internal error occurred during transaction processing",
+    transactionId: vars.correlationId default correlationId,
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                </ee:message>
+            </ee:transform>
+        </on-error-propagate>
+    </error-handler>
+
+</mule>

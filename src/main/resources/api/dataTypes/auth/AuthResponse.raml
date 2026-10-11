@@ -1,0 +1,38 @@
+#%RAML 1.0 DataType
+description: Standard authentication response containing JWT token details
+type: object
+properties:
+  success:
+    type: boolean
+    example: true
+  data:
+    type: object
+    properties:
+      accessToken:
+        type: string
+        example: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+      refreshToken:
+        type: string
+        required: false
+        example: "ref_882940219483019283"
+      tokenType:
+        type: string
+        default: "Bearer"
+        example: "Bearer"
+      expiresIn:
+        type: integer
+        example: 3600
+      role:
+        type: string
+        enum: [CUSTOMER, ADMIN, SUPPORT_AGENT]
+        example: "CUSTOMER"
+      userId:
+        type: integer
+        example: 1001
+      customerId:
+        type: integer
+        required: false
+        example: 501
+  timestamp:
+    type: string
+    example: "2026-10-06T17:30:00Z"

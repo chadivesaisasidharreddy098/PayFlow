@@ -1,0 +1,18 @@
+#%RAML 1.0 Trait
+description: Adds standard pagination parameters to collection query endpoints
+queryParameters:
+  page:
+    description: Page number for paginated results (1-indexed)
+    type: integer
+    minimum: 1
+    default: 1
+    required: false
+    example: 1
+  limit:
+    description: Maximum number of records per page
+    type: integer
+    minimum: 1
+    maximum: 100
+    default: 20
+    required: false
+    example: 20

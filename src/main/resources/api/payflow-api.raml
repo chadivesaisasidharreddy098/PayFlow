@@ -1,0 +1,438 @@
+#%RAML 1.0
+title: PayFlow – FinTech Payment & Transaction Management API
+version: v1
+baseUri: https://api.payflow.fintech.com/api/v1
+mediaType: application/json
+description: Enterprise Digital Payment, Wallet & Financial Transaction Processing API built for MuleSoft Runtime 4.x and CloudHub 2.0.
+
+traits:
+  hasCorrelationId: !include traits/hasCorrelationId.raml
+  hasIdempotencyKey: !include traits/hasIdempotencyKey.raml
+  jwtSecured: !include traits/jwtSecured.raml
+  pageable: !include traits/pageable.raml
+  errorResponses: !include traits/errorResponses.raml
+
+types:
+  ErrorResponse: !include dataTypes/common/ErrorResponse.raml
+  RegisterRequest: !include dataTypes/auth/RegisterRequest.raml
+  LoginRequest: !include dataTypes/auth/LoginRequest.raml
+  RefreshTokenRequest: !include dataTypes/auth/RefreshTokenRequest.raml
+  AuthResponse: !include dataTypes/auth/AuthResponse.raml
+  CustomerRequest: !include dataTypes/customer/CustomerRequest.raml
+  CustomerResponse: !include dataTypes/customer/CustomerResponse.raml
+  CreateWalletRequest: !include dataTypes/wallet/CreateWalletRequest.raml
+  WalletResponse: !include dataTypes/wallet/WalletResponse.raml
+  DepositRequest: !include dataTypes/wallet/DepositRequest.raml
+  WithdrawalRequest: !include dataTypes/wallet/WithdrawalRequest.raml
+  TransferRequest: !include dataTypes/transfer/TransferRequest.raml
+  TransferResponse: !include dataTypes/transfer/TransferResponse.raml
+  PaymentRequest: !include dataTypes/payment/PaymentRequest.raml
+  PaymentResponse: !include dataTypes/payment/PaymentResponse.raml
+  RefundRequest: !include dataTypes/payment/RefundRequest.raml
+  RefundResponse: !include dataTypes/payment/RefundResponse.raml
+  TransactionResponse: !include dataTypes/transaction/TransactionResponse.raml
+  NotificationResponse: !include dataTypes/notification/NotificationResponse.raml
+  FraudAlertResponse: !include dataTypes/admin/FraudAlertResponse.raml
+  WalletStatusUpdateRequest: !include dataTypes/admin/WalletStatusUpdateRequest.raml
+
+# ==============================================================================
+# Health Check Endpoint
+# ==============================================================================
+/health:
+  get:
+    description: Liveness and readiness health probe for container orchestrator
+    is: [hasCorrelationId]
+    responses:
+      200:
+        body:
+          application/json:
+            example:
+              status: "UP"
+              service: "payflow-api"
+              timestamp: "2026-10-06T17:30:00Z"
+
+# ==============================================================================
+# Module 1: Authentication (/auth)
+# ==============================================================================
+/auth:
+  /register:
+    post:
+      description: Register a new customer user and initial profile
+      is: [hasCorrelationId, errorResponses]
+      body:
+        application/json:
+          type: RegisterRequest
+      responses:
+        201:
+          body:
+            application/json:
+              type: AuthResponse
+
+  /login:
+    post:
+      description: Authenticate user credentials and issue JWT tokens
+      is: [hasCorrelationId, errorResponses]
+      body:
+        application/json:
+          type: LoginRequest
+      responses:
+        200:
+          body:
+            application/json:
+              type: AuthResponse
+
+  /refresh-token:
+    post:
+      description: Refresh expired access token using valid refresh token
+      is: [hasCorrelationId, errorResponses]
+      body:
+        application/json:
+          type: RefreshTokenRequest
+      responses:
+        200:
+          body:
+            application/json:
+              type: AuthResponse
+
+# ==============================================================================
+# Module 2: Customers (/customers)
+# ==============================================================================
+/customers:
+  post:
+    description: Create customer profile record linked to user
+    is: [jwtSecured, hasCorrelationId, errorResponses]
+    body:
+      application/json:
+        type: CustomerRequest
+    responses:
+      201:
+        body:
+          application/json:
+            type: CustomerResponse
+
+  /{customerId}:
+    uriParameters:
+      customerId:
+        type: integer
+        description: Unique customer identifier
+        example: 501
+    get:
+      description: Retrieve customer profile details
+      is: [jwtSecured, hasCorrelationId, errorResponses]
+      responses:
+        200:
+          body:
+            application/json:
+              type: CustomerResponse
+    put:
+      description: Update customer profile information
+      is: [jwtSecured, hasCorrelationId, errorResponses]
+      body:
+        application/json:
+          type: CustomerRequest
+      responses:
+        200:
+          body:
+            application/json:
+              type: CustomerResponse
+    delete:
+      description: Deactivate customer account (Admin only)
+      is: [jwtSecured, hasCorrelationId, errorResponses]
+      responses:
+        200:
+          body:
+            application/json:
+              example:
+                success: true
+                message: "Customer account deactivated successfully"
+                timestamp: "2026-10-06T17:30:00Z"
+
+    /transfers:
+      get:
+        description: List transfer history for specific customer
+        is: [jwtSecured, hasCorrelationId, pageable, errorResponses]
+        responses:
+          200:
+            body:
+              application/json:
+                type: TransferResponse[]
+
+    /transactions:
+      get:
+        description: List transaction ledger for specific customer
+        is: [jwtSecured, hasCorrelationId, pageable, errorResponses]
+        queryParameters:
+          type?:
+            type: string
+            enum: [DEPOSIT, WITHDRAWAL, TRANSFER_DEBIT, TRANSFER_CREDIT, PAYMENT, REFUND]
+            example: "DEPOSIT"
+          status?:
+            type: string
+            enum: [PENDING, PROCESSING, SUCCESS, FAILED, CANCELLED, REFUNDED]
+            example: "SUCCESS"
+        responses:
+          200:
+            body:
+              application/json:
+                type: TransactionResponse[]
+
+# ==============================================================================
+# Module 3: Wallets (/wallets)
+# ==============================================================================
+/wallets:
+  post:
+    description: Create and instantiate a new digital wallet
+    is: [jwtSecured, hasCorrelationId, errorResponses]
+    body:
+      application/json:
+        type: CreateWalletRequest
+    responses:
+      201:
+        body:
+          application/json:
+            type: WalletResponse
+
+  /{walletId}:
+    uriParameters:
+      walletId:
+        type: integer
+        description: Unique wallet identifier
+        example: 201
+    get:
+      description: Retrieve wallet balance, limits, and status
+      is: [jwtSecured, hasCorrelationId, errorResponses]
+      responses:
+        200:
+          body:
+            application/json:
+              type: WalletResponse
+
+    /deposit:
+      post:
+        description: Add funds to digital wallet
+        is: [jwtSecured, hasCorrelationId, hasIdempotencyKey, errorResponses]
+        body:
+          application/json:
+            type: DepositRequest
+        responses:
+          200:
+            body:
+              application/json:
+                type: TransactionResponse
+
+    /withdraw:
+      post:
+        description: Withdraw funds from wallet to bank account
+        is: [jwtSecured, hasCorrelationId, hasIdempotencyKey, errorResponses]
+        body:
+          application/json:
+            type: WithdrawalRequest
+        responses:
+          200:
+            body:
+              application/json:
+                type: TransactionResponse
+
+# ==============================================================================
+# Module 4: Transfers (/transfers)
+# ==============================================================================
+/transfers:
+  post:
+    description: Execute atomic P2P wallet-to-wallet transfer
+    is: [jwtSecured, hasCorrelationId, hasIdempotencyKey, errorResponses]
+    body:
+      application/json:
+        type: TransferRequest
+    responses:
+      200:
+        body:
+          application/json:
+            type: TransferResponse
+
+  /{transactionId}:
+    uriParameters:
+      transactionId:
+        type: string
+        description: Transaction reference identifier
+        example: "TXN-20261006-2001"
+    get:
+      description: Get details and status of a transfer
+      is: [jwtSecured, hasCorrelationId, errorResponses]
+      responses:
+        200:
+          body:
+            application/json:
+              type: TransferResponse
+
+# ==============================================================================
+# Module 5: Payments (/payments)
+# ==============================================================================
+/payments:
+  post:
+    description: Create merchant payment transaction
+    is: [jwtSecured, hasCorrelationId, hasIdempotencyKey, errorResponses]
+    body:
+      application/json:
+        type: PaymentRequest
+    responses:
+      200:
+        body:
+          application/json:
+            type: PaymentResponse
+
+  /{paymentId}:
+    uriParameters:
+      paymentId:
+        type: string
+        description: Payment reference identifier
+        example: "PAY-20261006-5001"
+    get:
+      description: Retrieve payment processing status
+      is: [jwtSecured, hasCorrelationId, errorResponses]
+      responses:
+        200:
+          body:
+            application/json:
+              type: PaymentResponse
+
+    /refund:
+      post:
+        description: Request full or partial refund on eligible payment
+        is: [jwtSecured, hasCorrelationId, errorResponses]
+        body:
+          application/json:
+            type: RefundRequest
+        responses:
+          200:
+            body:
+              application/json:
+                type: RefundResponse
+
+# ==============================================================================
+# Module 6: Transactions (/transactions)
+# ==============================================================================
+/transactions:
+  get:
+    description: Query platform transactions by status or date range
+    is: [jwtSecured, hasCorrelationId, pageable, errorResponses]
+    queryParameters:
+      status?:
+        type: string
+        enum: [PENDING, PROCESSING, SUCCESS, FAILED, CANCELLED, REFUNDED]
+        example: "SUCCESS"
+      fromDate?:
+        type: string
+        example: "2026-10-01T00:00:00Z"
+      toDate?:
+        type: string
+        example: "2026-10-06T23:59:59Z"
+    responses:
+      200:
+        body:
+          application/json:
+            type: TransactionResponse[]
+
+  /{transactionId}:
+    uriParameters:
+      transactionId:
+        type: string
+        description: Unique transaction reference code
+        example: "TXN-20261006-1001"
+    get:
+      description: Retrieve transaction record by transaction ID
+      is: [jwtSecured, hasCorrelationId, errorResponses]
+      responses:
+        200:
+          body:
+            application/json:
+              type: TransactionResponse
+
+# ==============================================================================
+# Module 7: Notifications (/notifications)
+# ==============================================================================
+/notifications:
+  get:
+    description: Retrieve notification log for authenticated customer
+    is: [jwtSecured, hasCorrelationId, pageable, errorResponses]
+    responses:
+      200:
+        body:
+          application/json:
+            type: NotificationResponse[]
+
+  /{notificationId}:
+    uriParameters:
+      notificationId:
+        type: integer
+        description: Unique notification identifier
+        example: 1
+    get:
+      description: Retrieve individual notification content and dispatch status
+      is: [jwtSecured, hasCorrelationId, errorResponses]
+      responses:
+        200:
+          body:
+            application/json:
+              type: NotificationResponse
+
+# ==============================================================================
+# Module 8: Administration (/admin)
+# ==============================================================================
+/admin:
+  /customers:
+    get:
+      description: Global customer list for administrative oversight
+      is: [jwtSecured, hasCorrelationId, pageable, errorResponses]
+      responses:
+        200:
+          body:
+            application/json:
+              type: CustomerResponse[]
+
+  /wallets:
+    get:
+      description: Global digital wallet audit across all platform customers
+      is: [jwtSecured, hasCorrelationId, pageable, errorResponses]
+      responses:
+        200:
+          body:
+            application/json:
+              type: WalletResponse[]
+
+  /transactions:
+    get:
+      description: System-wide financial transaction monitoring
+      is: [jwtSecured, hasCorrelationId, pageable, errorResponses]
+      responses:
+        200:
+          body:
+            application/json:
+              type: TransactionResponse[]
+
+  /fraud-alerts:
+    get:
+      description: Review fraud alerts queue flagged by rule engine
+      is: [jwtSecured, hasCorrelationId, pageable, errorResponses]
+      responses:
+        200:
+          body:
+            application/json:
+              type: FraudAlertResponse[]
+
+  /wallets/{walletId}/status:
+    uriParameters:
+      walletId:
+        type: integer
+        description: Target wallet identifier to update status
+        example: 201
+    put:
+      description: Override wallet status (Freeze, Block, Unblock)
+      is: [jwtSecured, hasCorrelationId, errorResponses]
+      body:
+        application/json:
+          type: WalletStatusUpdateRequest
+      responses:
+        200:
+          body:
+            application/json:
+              type: WalletResponse

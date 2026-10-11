@@ -1,0 +1,14 @@
+#%RAML 1.0 DataType
+description: Credentials payload for user login
+type: object
+properties:
+  username:
+    description: Registered username or email address
+    type: string
+    minLength: 3
+    example: "saisasidhar"
+  password:
+    description: Plain-text password for credential validation
+    type: string
+    minLength: 1
+    example: "SecurePassword#2026"

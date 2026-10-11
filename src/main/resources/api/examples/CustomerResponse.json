@@ -1,0 +1,14 @@
+{
+  "success": true,
+  "data": {
+    "customerId": 501,
+    "userId": 1001,
+    "firstName": "Sai",
+    "lastName": "Sasidhar",
+    "phone": "+919876543210",
+    "kycStatus": "VERIFIED",
+    "address": "Flat 402, HighTech City, Hyderabad, India",
+    "createdAt": "2026-10-06T17:30:00Z"
+  },
+  "timestamp": "2026-10-06T17:30:00Z"
+}

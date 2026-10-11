@@ -1,0 +1,14 @@
+{
+  "success": true,
+  "data": {
+    "walletId": 201,
+    "walletNumber": "WLT-IN-20261001-0001",
+    "customerId": 501,
+    "balance": 25450.00,
+    "currency": "INR",
+    "dailyLimit": 100000.00,
+    "status": "ACTIVE",
+    "createdAt": "2026-10-06T17:30:00Z"
+  },
+  "timestamp": "2026-10-06T17:30:00Z"
+}

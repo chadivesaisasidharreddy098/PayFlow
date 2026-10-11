@@ -1,0 +1,25 @@
+#%RAML 1.0 DataType
+description: Request schema to create or update a customer profile
+type: object
+properties:
+  userId?:
+    type: integer
+    example: 1001
+  firstName?:
+    type: string
+    minLength: 1
+    maxLength: 60
+    example: "Sai"
+  lastName?:
+    type: string
+    minLength: 1
+    maxLength: 60
+    example: "Sasidhar"
+  phone?:
+    type: string
+    pattern: ^\+?[1-9]\d{7,14}$
+    example: "+919876543210"
+  address?:
+    type: string
+    maxLength: 500
+    example: "Flat 402, HighTech City, Hyderabad, India"

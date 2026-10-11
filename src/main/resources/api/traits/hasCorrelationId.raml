@@ -1,0 +1,19 @@
+#%RAML 1.0 Trait
+description: Enforces distributed tracing header for end-to-end request correlation
+headers:
+  X-Correlation-ID:
+    description: Unique identifier (UUID v4) for distributed request tracking across services
+    type: string
+    required: false
+    example: "b3e7f411-d102-4b2a-8991-82ef12480112"
+responses:
+  200:
+    headers:
+      X-Correlation-ID:
+        type: string
+        example: "b3e7f411-d102-4b2a-8991-82ef12480112"
+  201:
+    headers:
+      X-Correlation-ID:
+        type: string
+        example: "b3e7f411-d102-4b2a-8991-82ef12480112"

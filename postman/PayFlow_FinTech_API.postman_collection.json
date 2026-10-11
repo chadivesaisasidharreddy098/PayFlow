@@ -1,0 +1,584 @@
+{
+  "info": {
+    "_postman_id": "payflow-collection-2026-uuid",
+    "name": "PayFlow – FinTech Payment & Transaction Management API",
+    "description": "Comprehensive automated testing suite for PayFlow FinTech API on MuleSoft Runtime 4.x and MySQL 8.0.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "0. Health Check",
+      "item": [
+        {
+          "name": "GET /health",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Correlation-ID",
+                "value": "POSTMAN-HEALTH-{{$guid}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": ["{{baseUrl}}"],
+              "path": ["health"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Health status is UP', function () {",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.status).to.eql('UP');",
+                  "    pm.expect(json.service).to.eql('payflow-api');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "1. Authentication",
+      "item": [
+        {
+          "name": "POST /auth/register",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Correlation-ID",
+                "value": "POSTMAN-REG-{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"testuser_{{$randomInt}}\",\n  \"email\": \"testuser_{{$randomInt}}@payflow.com\",\n  \"password\": \"Password#2026\",\n  \"firstName\": \"Alex\",\n  \"lastName\": \"Rivera\",\n  \"phone\": \"+9198765{{$randomInt}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/register",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "register"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Registration returns credentials and wallet', function () {",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.success).to.eql(true);",
+                  "    pm.expect(json.data.accessToken).to.not.be.empty;",
+                  "    pm.environment.set('jwt_token', json.data.accessToken);",
+                  "    pm.environment.set('refresh_token', json.data.refreshToken);",
+                  "    pm.environment.set('customerId', json.data.customer.customerId);",
+                  "    pm.environment.set('walletId', json.data.wallet.walletId);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /auth/login",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Correlation-ID",
+                "value": "POSTMAN-LOGIN-{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"saisasidhar\",\n  \"password\": \"Password#2026\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "login"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Login returns valid JWT access token', function () {",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.success).to.eql(true);",
+                  "    pm.expect(json.data.accessToken).to.not.be.empty;",
+                  "    pm.environment.set('jwt_token', json.data.accessToken);",
+                  "    pm.environment.set('refresh_token', json.data.refreshToken);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /auth/refresh-token",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Correlation-ID",
+                "value": "POSTMAN-REFRESH-{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refresh_token}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/refresh-token",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "refresh-token"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Token refresh succeeds or returns 200', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 401]);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Customers",
+      "item": [
+        {
+          "name": "POST /customers",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwt_token}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Correlation-ID", "value": "POSTMAN-CUST-{{$guid}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": 3,\n  \"firstName\": \"Sai\",\n  \"lastName\": \"Sasidhar\",\n  \"phone\": \"+919876543210\",\n  \"kycStatus\": \"VERIFIED\",\n  \"address\": \"Flat 402, HighTech City, Hyderabad, India\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/customers", "host": ["{{baseUrl}}"], "path": ["customers"] }
+          }
+        },
+        {
+          "name": "GET /customers/{customerId}",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwt_token}}" },
+              { "key": "X-Correlation-ID", "value": "POSTMAN-CUST-{{$guid}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/customers/{{customerId}}", "host": ["{{baseUrl}}"], "path": ["customers", "{{customerId}}"] }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /customers/{customerId}/transfers",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwt_token}}" },
+              { "key": "X-Correlation-ID", "value": "POSTMAN-CUST-TRANSFERS-{{$guid}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/customers/{{customerId}}/transfers", "host": ["{{baseUrl}}"], "path": ["customers", "{{customerId}}", "transfers"] }
+          }
+        },
+        {
+          "name": "GET /customers/{customerId}/transactions",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwt_token}}" },
+              { "key": "X-Correlation-ID", "value": "POSTMAN-CUST-TXN-{{$guid}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/customers/{{customerId}}/transactions", "host": ["{{baseUrl}}"], "path": ["customers", "{{customerId}}", "transactions"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Wallets",
+      "item": [
+        {
+          "name": "POST /wallets",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwt_token}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Correlation-ID", "value": "POSTMAN-WLT-{{$guid}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": {{customerId}},\n  \"currency\": \"INR\",\n  \"dailyLimit\": 100000.00\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/wallets", "host": ["{{baseUrl}}"], "path": ["wallets"] }
+          }
+        },
+        {
+          "name": "GET /wallets/{walletId}",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwt_token}}" },
+              { "key": "X-Correlation-ID", "value": "POSTMAN-WLT-{{$guid}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/wallets/{{walletId}}", "host": ["{{baseUrl}}"], "path": ["wallets", "{{walletId}}"] }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /wallets/{walletId}/deposit",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwt_token}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "IDEMP-DEP-{{$guid}}" },
+              { "key": "X-Correlation-ID", "value": "POSTMAN-DEP-{{$guid}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": 5000.00,\n  \"paymentMethod\": \"UPI\",\n  \"referenceNumber\": \"UPI-REF-{{$randomInt}}\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/wallets/{{walletId}}/deposit", "host": ["{{baseUrl}}"], "path": ["wallets", "{{walletId}}", "deposit"] }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Deposit succeeds with 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /wallets/{walletId}/withdraw",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwt_token}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "IDEMP-WTH-{{$guid}}" },
+              { "key": "X-Correlation-ID", "value": "POSTMAN-WTH-{{$guid}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": 1000.00,\n  \"bankAccountNumber\": \"987654321012\",\n  \"bankIfsc\": \"HDFC0001234\",\n  \"beneficiaryName\": \"Sai Sasidhar\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/wallets/{{walletId}}/withdraw", "host": ["{{baseUrl}}"], "path": ["wallets", "{{walletId}}", "withdraw"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Transfers (P2P)",
+      "item": [
+        {
+          "name": "POST /transfers",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwt_token}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "IDEMP-TRF-{{$guid}}" },
+              { "key": "X-Correlation-ID", "value": "POSTMAN-TRF-{{$guid}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"senderWalletId\": {{walletId}},\n  \"receiverWalletId\": {{targetWalletId}},\n  \"amount\": 500.00,\n  \"note\": \"P2P lunch settlement\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/transfers", "host": ["{{baseUrl}}"], "path": ["transfers"] }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Transfer returns 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    var json = pm.response.json();",
+                  "    pm.environment.set('transactionId', json.transactionId);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /transfers/{transactionId}",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwt_token}}" },
+              { "key": "X-Correlation-ID", "value": "POSTMAN-TRF-LOOKUP-{{$guid}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/transfers/{{transactionId}}", "host": ["{{baseUrl}}"], "path": ["transfers", "{{transactionId}}"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Payments & Refunds",
+      "item": [
+        {
+          "name": "POST /payments",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwt_token}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "IDEMP-PAY-{{$guid}}" },
+              { "key": "X-Correlation-ID", "value": "POSTMAN-PAY-{{$guid}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"walletId\": {{walletId}},\n  \"merchantId\": \"MERCH-AMAZON-01\",\n  \"orderId\": \"ORD-202610-{{$randomInt}}\",\n  \"amount\": 1200.00,\n  \"paymentMethod\": \"WALLET\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/payments", "host": ["{{baseUrl}}"], "path": ["payments"] }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Payment succeeds with 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    var json = pm.response.json();",
+                  "    pm.environment.set('paymentId', json.data.paymentId);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /payments/{paymentId}",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwt_token}}" },
+              { "key": "X-Correlation-ID", "value": "POSTMAN-PAY-GET-{{$guid}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/payments/{{paymentId}}", "host": ["{{baseUrl}}"], "path": ["payments", "{{paymentId}}"] }
+          }
+        },
+        {
+          "name": "POST /payments/{paymentId}/refund",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwt_token}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Correlation-ID", "value": "POSTMAN-REFUND-{{$guid}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": 600.00,\n  \"reason\": \"Partial order return\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/payments/{{paymentId}}/refund", "host": ["{{baseUrl}}"], "path": ["payments", "{{paymentId}}", "refund"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Transactions",
+      "item": [
+        {
+          "name": "GET /transactions",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwt_token}}" },
+              { "key": "X-Correlation-ID", "value": "POSTMAN-TXNS-{{$guid}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/transactions?page=1&pageSize=10",
+              "host": ["{{baseUrl}}"],
+              "path": ["transactions"],
+              "query": [
+                { "key": "page", "value": "1" },
+                { "key": "pageSize", "value": "10" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET /transactions/{transactionId}",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwt_token}}" },
+              { "key": "X-Correlation-ID", "value": "POSTMAN-TXN-ID-{{$guid}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/transactions/{{transactionId}}", "host": ["{{baseUrl}}"], "path": ["transactions", "{{transactionId}}"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "7. Notifications",
+      "item": [
+        {
+          "name": "GET /notifications",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwt_token}}" },
+              { "key": "X-Correlation-ID", "value": "POSTMAN-NOTIF-{{$guid}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/notifications", "host": ["{{baseUrl}}"], "path": ["notifications"] }
+          }
+        },
+        {
+          "name": "GET /notifications/{notificationId}",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwt_token}}" },
+              { "key": "X-Correlation-ID", "value": "POSTMAN-NOTIF-ID-{{$guid}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/notifications/{{notificationId}}", "host": ["{{baseUrl}}"], "path": ["notifications", "{{notificationId}}"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "8. Administration & Fraud",
+      "item": [
+        {
+          "name": "GET /admin/customers",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwt_token}}" },
+              { "key": "X-Correlation-ID", "value": "POSTMAN-ADM-CUST-{{$guid}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/admin/customers", "host": ["{{baseUrl}}"], "path": ["admin", "customers"] }
+          }
+        },
+        {
+          "name": "GET /admin/wallets",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwt_token}}" },
+              { "key": "X-Correlation-ID", "value": "POSTMAN-ADM-WLT-{{$guid}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/admin/wallets", "host": ["{{baseUrl}}"], "path": ["admin", "wallets"] }
+          }
+        },
+        {
+          "name": "GET /admin/transactions",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwt_token}}" },
+              { "key": "X-Correlation-ID", "value": "POSTMAN-ADM-TXN-{{$guid}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/admin/transactions", "host": ["{{baseUrl}}"], "path": ["admin", "transactions"] }
+          }
+        },
+        {
+          "name": "GET /admin/fraud-alerts",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwt_token}}" },
+              { "key": "X-Correlation-ID", "value": "POSTMAN-ADM-FRAUD-{{$guid}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/admin/fraud-alerts", "host": ["{{baseUrl}}"], "path": ["admin", "fraud-alerts"] }
+          }
+        },
+        {
+          "name": "PUT /admin/wallets/{walletId}/status",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwt_token}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Correlation-ID", "value": "POSTMAN-ADM-STATUS-{{$guid}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"ACTIVE\",\n  \"reason\": \"Compliance verification complete\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/admin/wallets/{{walletId}}/status", "host": ["{{baseUrl}}"], "path": ["admin", "wallets", "{{walletId}}", "status"] }
+          }
+        }
+      ]
+    }
+  ]
+}

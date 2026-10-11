@@ -1,0 +1,41 @@
+#%RAML 1.0 DataType
+description: Detailed representation of a financial transaction
+type: object
+properties:
+  transactionId:
+    type: integer
+    example: 1001
+  txnRef:
+    type: string
+    example: "TXN-20261006-1001"
+  walletId:
+    type: integer
+    example: 201
+  type:
+    type: string
+    enum: [DEPOSIT, WITHDRAWAL, TRANSFER_DEBIT, TRANSFER_CREDIT, PAYMENT, REFUND]
+    example: "DEPOSIT"
+  amount:
+    type: number
+    example: 5000.00
+  fee:
+    type: number
+    example: 0.00
+  currency:
+    type: string
+    example: "INR"
+  status:
+    type: string
+    enum: [PENDING, PROCESSING, SUCCESS, FAILED, CANCELLED, REFUNDED]
+    example: "SUCCESS"
+  relatedWalletId:
+    type: integer
+    required: false
+    example: 202
+  description:
+    type: string
+    required: false
+    example: "Initial deposit via UPI"
+  createdAt:
+    type: string
+    example: "2026-10-06T17:30:00Z"

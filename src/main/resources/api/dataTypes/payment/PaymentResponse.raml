@@ -1,0 +1,35 @@
+#%RAML 1.0 DataType
+description: Response schema for payment authorization/capture
+type: object
+properties:
+  success:
+    type: boolean
+    example: true
+  data:
+    type: object
+    properties:
+      paymentId:
+        type: string
+        example: "PAY-20261006-5001"
+      transactionId:
+        type: string
+        example: "TXN-20261006-5001"
+      orderId:
+        type: string
+        example: "ORD-8821948"
+      merchantId:
+        type: string
+        example: "MERCHANT-AMAZON-01"
+      amount:
+        type: number
+        example: 3499.00
+      gatewayRef:
+        type: string
+        example: "GW-MOCK-991823"
+      status:
+        type: string
+        enum: [PENDING, SUCCESS, FAILED, REFUNDED]
+        example: "SUCCESS"
+  timestamp:
+    type: string
+    example: "2026-10-06T17:30:00Z"

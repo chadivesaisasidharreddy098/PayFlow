@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:apikit="http://www.mulesoft.org/schema/mule/mule-apikit"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/mule-apikit http://www.mulesoft.org/schema/mule/mule-apikit/current/mule-apikit.xsd
+        http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+
+    <!-- ====================================================================== -->
+    <!-- Main APIkit Router Flow                                                -->
+    <!-- ====================================================================== -->
+    <flow name="payflow-api-main">
+        <http:listener config-ref="HTTP_Listener_config" path="/api/v1/*">
+            <http:response statusCode="#[vars.httpStatus default 200]">
+                <http:headers>#[vars.outboundHeaders default {} ++ {'X-Correlation-ID': vars.correlationId}]</http:headers>
+            </http:response>
+            <http:error-response statusCode="#[vars.httpStatus default 500]">
+                <http:body>#[payload]</http:body>
+                <http:headers>#[vars.outboundHeaders default {} ++ {'X-Correlation-ID': vars.correlationId}]</http:headers>
+            </http:error-response>
+        </http:listener>
+
+        <!-- Initialize or inherit distributed correlation ID -->
+        <set-variable value="#[attributes.headers['x-correlation-id'] default correlationId]"
+                      variableName="correlationId"
+                      doc:name="Set correlationId"/>
+
+        <!-- Route request through APIkit -->
+        <apikit:router config-ref="payflow-api-config" doc:name="APIkit Router"/>
+
+        <error-handler ref="global-error-handler"/>
+    </flow>
+
+    <!-- ====================================================================== -->
+    <!-- APIkit Console Flow                                                    -->
+    <!-- ====================================================================== -->
+    <flow name="payflow-api-console">
+        <http:listener config-ref="HTTP_Listener_config" path="/console/*">
+            <http:response statusCode="#[vars.httpStatus default 200]">
+                <http:headers>#[vars.outboundHeaders default {}]</http:headers>
+            </http:response>
+            <http:error-response statusCode="#[vars.httpStatus default 500]">
+                <http:body>#[payload]</http:body>
+                <http:headers>#[vars.outboundHeaders default {}]</http:headers>
+            </http:error-response>
+        </http:listener>
+
+        <apikit:console config-ref="payflow-api-config" doc:name="APIkit Console"/>
+
+        <error-handler ref="global-error-handler"/>
+    </flow>
+
+    <!-- ====================================================================== -->
+    <!-- Health Check Flow: GET /health                                         -->
+    <!-- ====================================================================== -->
+    <flow name="get:\health:payflow-api-config">
+        <ee:transform doc:name="Health Response">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    status: "UP",
+    service: "payflow-api",
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+
+</mule>

@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:db="http://www.mulesoft.org/schema/mule/db"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+        http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd">
+
+    <!-- ====================================================================== -->
+    <!-- GET /transactions: Global Ledger Query with Filtering & Pagination    -->
+    <!-- ====================================================================== -->
+    <flow name="get:\transactions:payflow-api-config">
+        <set-variable value="#[attributes.queryParams.status]" variableName="filterStatus" doc:name="Set filterStatus"/>
+        <set-variable value="#[attributes.queryParams.fromDate]" variableName="filterFromDate" doc:name="Set filterFromDate"/>
+        <set-variable value="#[attributes.queryParams.toDate]" variableName="filterToDate" doc:name="Set filterToDate"/>
+
+        <db:select config-ref="MySQL_Database_Config" doc:name="Query Transactions">
+            <db:sql><![CDATA[
+                SELECT transaction_id, txn_ref, wallet_id, type, amount, fee, currency, status, related_wallet_id, description, created_at
+                FROM transactions
+                WHERE (:fstatus IS NULL OR status = :fstatus)
+                  AND (:ffrom IS NULL OR created_at >= :ffrom)
+                  AND (:fto IS NULL OR created_at <= :fto)
+                ORDER BY created_at DESC
+                LIMIT :lim OFFSET :off
+            ]]></db:sql>
+            <db:input-parameters><![CDATA[#[{
+                fstatus: vars.filterStatus,
+                ffrom: vars.filterFromDate,
+                fto: vars.filterToDate,
+                lim: (attributes.queryParams.limit default 20) as Number,
+                off: (((attributes.queryParams.page default 1) as Number) - 1) * ((attributes.queryParams.limit default 20) as Number)
+            }]]]></db:input-parameters>
+        </db:select>
+
+        <ee:transform doc:name="Transform Query Transactions">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload map (item) -> {
+    transactionId: item.transaction_id,
+    txnRef: item.txn_ref,
+    walletId: item.wallet_id,
+    "type": item."type",
+    amount: item.amount,
+    fee: item.fee default 0.00,
+    currency: item.currency,
+    status: item.status,
+    (relatedWalletId: item.related_wallet_id) if (item.related_wallet_id != null),
+    (description: item.description) if (item.description != null),
+    createdAt: item.created_at as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+
+    <!-- ====================================================================== -->
+    <!-- GET /transactions/{transactionId}: Transaction Details Lookup          -->
+    <!-- ====================================================================== -->
+    <flow name="get:\transactions\(transactionId):payflow-api-config">
+        <set-variable value="#[attributes.uriParams.transactionId]" variableName="reqTxnId" doc:name="Set reqTxnId"/>
+
+        <db:select config-ref="MySQL_Database_Config" doc:name="Query Transaction Details">
+            <db:sql><![CDATA[
+                SELECT transaction_id, txn_ref, wallet_id, type, amount, fee, currency, status, related_wallet_id, description, created_at
+                FROM transactions
+                WHERE txn_ref = :tref OR transaction_id = :tref
+                LIMIT 1
+            ]]></db:sql>
+            <db:input-parameters><![CDATA[#[{ tref: vars.reqTxnId }]]]></db:input-parameters>
+        </db:select>
+
+        <choice doc:name="Transaction Exists?">
+            <when expression="#[sizeOf(payload) == 0]">
+                <set-variable value="404" variableName="httpStatus" doc:name="HTTP 404 Not Found"/>
+                <ee:transform doc:name="Transaction Not Found">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    success: false,
+    errorCode: "TRANSACTION_NOT_FOUND",
+    message: "Transaction with reference " ++ (vars.reqTxnId as String) ++ " does not exist",
+    transactionId: vars.correlationId default correlationId,
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+            </when>
+            <otherwise>
+                <ee:transform doc:name="Transform Transaction Details">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+var item = payload[0]
+---
+{
+    transactionId: item.transaction_id,
+    txnRef: item.txn_ref,
+    walletId: item.wallet_id,
+    "type": item."type",
+    amount: item.amount,
+    fee: item.fee default 0.00,
+    currency: item.currency,
+    status: item.status,
+    (relatedWalletId: item.related_wallet_id) if (item.related_wallet_id != null),
+    (description: item.description) if (item.description != null),
+    createdAt: item.created_at as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+            </otherwise>
+        </choice>
+    </flow>
+
+</mule>

@@ -1,0 +1,39 @@
+#%RAML 1.0 DataType
+description: Response schema for customer details
+type: object
+properties:
+  success:
+    type: boolean
+    example: true
+  data:
+    type: object
+    properties:
+      customerId:
+        type: integer
+        example: 501
+      userId:
+        type: integer
+        example: 1001
+      firstName:
+        type: string
+        example: "Sai"
+      lastName:
+        type: string
+        example: "Sasidhar"
+      phone:
+        type: string
+        example: "+919876543210"
+      kycStatus:
+        type: string
+        enum: [PENDING, VERIFIED, REJECTED]
+        example: "VERIFIED"
+      address:
+        type: string
+        required: false
+        example: "Flat 402, HighTech City, Hyderabad, India"
+      createdAt:
+        type: string
+        example: "2026-10-06T17:30:00Z"
+  timestamp:
+    type: string
+    example: "2026-10-06T17:30:00Z"

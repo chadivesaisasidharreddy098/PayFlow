@@ -1,0 +1,33 @@
+# ==============================================================================
+# PayFlow Application Configuration - Production / CloudHub 2.0 Profile
+# ==============================================================================
+
+http:
+  port: "8081"
+  host: "0.0.0.0"
+  basePath: "/api/v1"
+
+db:
+  host: "${DB_HOST:cloud-sql-mysql.internal}"
+  port: "${DB_PORT:3306}"
+  database: "${DB_NAME:payflow_db}"
+  user: "${DB_USER:payflow_app}"
+  password: "${DB_PASSWORD:}"
+  connectionTimeout: "10000"
+  maxPoolSize: "50"
+  minIdle: "10"
+
+jwt:
+  issuer: "https://api.payflow.fintech.com"
+  expirationMinutes: "30"
+  secret: "${JWT_SECRET:PayFlow2026ProductionFintechHmacSHA256SecretKeyCloudHub}"
+
+mock:
+  paymentGateway:
+    host: "${PAYMENT_GATEWAY_HOST:payment-gateway.internal}"
+    port: "${PAYMENT_GATEWAY_PORT:443}"
+    basePath: "/v1/charges"
+  notificationService:
+    host: "${NOTIFICATION_HOST:notifications.internal}"
+    port: "${NOTIFICATION_HOST:443}"
+    basePath: "/v1/dispatch"

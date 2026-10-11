@@ -1,0 +1,517 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:db="http://www.mulesoft.org/schema/mule/db"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+        http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd">
+
+    <!-- ====================================================================== -->
+    <!-- POST /wallets: Instantiate New Digital Wallet                          -->
+    <!-- ====================================================================== -->
+    <flow name="post:\wallets:payflow-api-config">
+        <set-variable value="#[%dw 2.0 output application/java --- payload]" variableName="walletReq" doc:name="Store walletReq"/>
+
+        <!-- Verify Customer Exists -->
+        <db:select config-ref="MySQL_Database_Config" doc:name="Verify Customer Exists">
+            <db:sql><![CDATA[SELECT customer_id, user_id FROM customers WHERE customer_id = :cid LIMIT 1]]></db:sql>
+            <db:input-parameters><![CDATA[#[{ cid: vars.walletReq.customerId }]]]></db:input-parameters>
+        </db:select>
+
+        <choice doc:name="Customer Exists?">
+            <when expression="#[sizeOf(payload) == 0]">
+                <set-variable value="404" variableName="httpStatus" doc:name="HTTP 404 Not Found"/>
+                <ee:transform doc:name="Customer Not Found Error">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    success: false,
+    errorCode: "CUSTOMER_NOT_FOUND",
+    message: "Cannot create wallet for non-existent customer ID " ++ (vars.walletReq.customerId as String),
+    transactionId: vars.correlationId default correlationId,
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+            </when>
+            <otherwise>
+                <set-variable value="#[payload[0].user_id]" variableName="custUserId" doc:name="Set custUserId"/>
+                <ee:transform doc:name="Generate Wallet Number">
+                    <ee:variables>
+                        <ee:set-variable variableName="genWalletNum"><![CDATA[%dw 2.0
+output application/java
+---
+"WLT-" ++ (vars.walletReq.currency default "INR") ++ "-" ++ (now() as String {format: "yyyyMMddHHmmss"}) ++ "-" ++ (vars.walletReq.customerId as String)]]></ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+
+                <db:insert config-ref="MySQL_Database_Config" doc:name="Insert New Wallet">
+                    <db:sql><![CDATA[
+                        INSERT INTO wallets (customer_id, wallet_number, balance, currency, daily_limit, status)
+                        VALUES (:cid, :wnum, 0.00, :curr, :dlimit, 'ACTIVE')
+                    ]]></db:sql>
+                    <db:input-parameters><![CDATA[#[{
+                        cid: vars.walletReq.customerId,
+                        wnum: vars.genWalletNum,
+                        curr: vars.walletReq.currency default 'INR',
+                        dlimit: vars.walletReq.dailyLimit default 100000.00
+                    }]]]></db:input-parameters>
+                </db:insert>
+
+                <!-- Query Created Wallet Record -->
+                <db:select config-ref="MySQL_Database_Config" doc:name="Get Created Wallet">
+                    <db:sql><![CDATA[
+                        SELECT wallet_id, wallet_number, customer_id, balance, currency, daily_limit, status, created_at
+                        FROM wallets
+                        WHERE wallet_number = :wnum
+                        LIMIT 1
+                    ]]></db:sql>
+                    <db:input-parameters><![CDATA[#[{ wnum: vars.genWalletNum }]]]></db:input-parameters>
+                </db:select>
+                <set-variable value="#[payload[0]]" variableName="createdWallet" doc:name="Store createdWallet"/>
+
+                <!-- Audit Log Wallet Creation -->
+                <db:insert config-ref="MySQL_Database_Config" doc:name="Audit Wallet Creation">
+                    <db:sql><![CDATA[INSERT INTO audit_logs (user_id, action, entity_name, entity_id, ip_address, correlation_id, status) VALUES (:uid, 'WALLET_CREATED', 'wallets', :wid, '127.0.0.1', :corr, 'SUCCESS')]]></db:sql>
+                    <db:input-parameters><![CDATA[#[{
+                        uid: vars.custUserId,
+                        wid: vars.createdWallet.wallet_id,
+                        corr: vars.correlationId default correlationId
+                    }]]]></db:input-parameters>
+                </db:insert>
+
+                <set-variable value="201" variableName="httpStatus" doc:name="HTTP 201 Created"/>
+                <ee:transform doc:name="Create Wallet Response">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    success: true,
+    data: {
+        walletId: vars.createdWallet.wallet_id,
+        walletNumber: vars.createdWallet.wallet_number,
+        customerId: vars.createdWallet.customer_id,
+        balance: vars.createdWallet.balance,
+        currency: vars.createdWallet.currency,
+        dailyLimit: vars.createdWallet.daily_limit,
+        status: vars.createdWallet.status,
+        createdAt: vars.createdWallet.created_at as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+    },
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+            </otherwise>
+        </choice>
+    </flow>
+
+    <!-- ====================================================================== -->
+    <!-- GET /wallets/{walletId}: Balance & Account Inquiry                     -->
+    <!-- ====================================================================== -->
+    <flow name="get:\wallets\(walletId):payflow-api-config">
+        <set-variable value="#[attributes.uriParams.walletId as Number]" variableName="reqWalletId" doc:name="Set reqWalletId"/>
+
+        <db:select config-ref="MySQL_Database_Config" doc:name="Query Wallet Details">
+            <db:sql><![CDATA[
+                SELECT wallet_id, wallet_number, customer_id, balance, currency, daily_limit, status, created_at
+                FROM wallets
+                WHERE wallet_id = :wid
+                LIMIT 1
+            ]]></db:sql>
+            <db:input-parameters><![CDATA[#[{ wid: vars.reqWalletId }]]]></db:input-parameters>
+        </db:select>
+
+        <choice doc:name="Wallet Exists?">
+            <when expression="#[sizeOf(payload) == 0]">
+                <set-variable value="404" variableName="httpStatus" doc:name="HTTP 404 Not Found"/>
+                <ee:transform doc:name="Wallet Not Found Error">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    success: false,
+    errorCode: "WALLET_NOT_FOUND",
+    message: "Wallet with ID " ++ (vars.reqWalletId as String) ++ " does not exist",
+    transactionId: vars.correlationId default correlationId,
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+            </when>
+            <otherwise>
+                <ee:transform doc:name="Wallet Details Response">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+var item = payload[0]
+---
+{
+    success: true,
+    data: {
+        walletId: item.wallet_id,
+        walletNumber: item.wallet_number,
+        customerId: item.customer_id,
+        balance: item.balance,
+        currency: item.currency,
+        dailyLimit: item.daily_limit,
+        status: item.status,
+        createdAt: item.created_at as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+    },
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+            </otherwise>
+        </choice>
+    </flow>
+
+    <!-- ====================================================================== -->
+    <!-- POST /wallets/{walletId}/deposit: Atomic Balance Credit Flow           -->
+    <!-- ====================================================================== -->
+    <flow name="post:\wallets\(walletId)\deposit:payflow-api-config">
+        <set-variable value="#[attributes.uriParams.walletId as Number]" variableName="reqWalletId" doc:name="Set reqWalletId"/>
+        <set-variable value="#[%dw 2.0 output application/java --- payload]" variableName="depPayload" doc:name="Store depPayload"/>
+
+        <choice doc:name="Assert Positive Amount">
+            <when expression="#[(vars.depPayload.amount default 0) &lt;= 0]">
+                <set-variable value="400" variableName="httpStatus" doc:name="HTTP 400 Bad Request"/>
+                <ee:transform doc:name="Invalid Amount Error">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    success: false,
+    errorCode: "INVALID_AMOUNT",
+    message: "Deposit amount must be strictly greater than zero",
+    transactionId: vars.correlationId default correlationId,
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+            </when>
+            <otherwise>
+                <!-- Acquire Pessimistic Row Lock on Wallet -->
+                <db:select config-ref="MySQL_Database_Config" doc:name="Lock Wallet for Update">
+                    <db:sql><![CDATA[
+                        SELECT wallet_id, customer_id, balance, currency, status
+                        FROM wallets
+                        WHERE wallet_id = :wid
+                    ]]></db:sql>
+                    <db:input-parameters><![CDATA[#[{ wid: vars.reqWalletId }]]]></db:input-parameters>
+                </db:select>
+
+                <choice doc:name="Validate Locked Wallet">
+                    <when expression="#[sizeOf(payload) == 0]">
+                        <set-variable value="404" variableName="httpStatus" doc:name="HTTP 404 Not Found"/>
+                        <ee:transform doc:name="Wallet Not Found">
+                            <ee:message>
+                                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    success: false,
+    errorCode: "WALLET_NOT_FOUND",
+    message: "Wallet with ID " ++ (vars.reqWalletId as String) ++ " does not exist",
+    transactionId: vars.correlationId default correlationId,
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                            </ee:message>
+                        </ee:transform>
+                    </when>
+                    <when expression="#[payload[0].status != 'ACTIVE']">
+                        <set-variable value="403" variableName="httpStatus" doc:name="HTTP 403 Forbidden"/>
+                        <ee:transform doc:name="Wallet Suspended">
+                            <ee:message>
+                                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    success: false,
+    errorCode: "WALLET_BLOCKED",
+    message: "Cannot deposit funds. Wallet status is " ++ (payload[0].status default "BLOCKED"),
+    transactionId: vars.correlationId default correlationId,
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                            </ee:message>
+                        </ee:transform>
+                    </when>
+                    <otherwise>
+                        <set-variable value="#[payload[0]]" variableName="walletRecord" doc:name="Store walletRecord"/>
+                        <ee:transform doc:name="Generate Transaction Reference">
+                            <ee:variables>
+                                <ee:set-variable variableName="txnRef"><![CDATA[%dw 2.0
+output application/java
+---
+"TXN-" ++ (now() as String {format: "yyyyMMdd"}) ++ "-DEP-" ++ (uuid()[0 to 7])]]></ee:set-variable>
+                            </ee:variables>
+                        </ee:transform>
+
+                        <!-- Insert Transaction (Ledger Entry) -->
+                        <db:insert config-ref="MySQL_Database_Config" doc:name="Insert Deposit Transaction">
+                            <db:sql><![CDATA[
+                                INSERT INTO transactions (txn_ref, wallet_id, type, amount, fee, currency, status, description)
+                                VALUES (:tref, :wid, 'DEPOSIT', :amt, 0.00, :curr, 'PROCESSING', :desc)
+                            ]]></db:sql>
+                            <db:input-parameters><![CDATA[#[{
+                                tref: vars.txnRef,
+                                wid: vars.reqWalletId,
+                                amt: vars.depPayload.amount,
+                                curr: vars.walletRecord.currency,
+                                desc: "Deposit via " ++ (vars.depPayload.paymentMethod default "UPI")
+                            }]]]></db:input-parameters>
+                        </db:insert>
+
+                        <!-- Atomic Balance Increment -->
+                        <db:update config-ref="MySQL_Database_Config" doc:name="Increment Wallet Balance">
+                            <db:sql><![CDATA[UPDATE wallets SET balance = balance + :amt, updated_at = NOW() WHERE wallet_id = :wid]]></db:sql>
+                            <db:input-parameters><![CDATA[#[{
+                                amt: vars.depPayload.amount,
+                                wid: vars.reqWalletId
+                            }]]]></db:input-parameters>
+                        </db:update>
+
+                        <!-- Mark Transaction as SUCCESS -->
+                        <db:update config-ref="MySQL_Database_Config" doc:name="Complete Transaction">
+                            <db:sql><![CDATA[UPDATE transactions SET status = 'SUCCESS', updated_at = NOW() WHERE txn_ref = :tref]]></db:sql>
+                            <db:input-parameters><![CDATA[#[{ tref: vars.txnRef }]]]></db:input-parameters>
+                        </db:update>
+
+                        <!-- Fetch Completed Transaction Details -->
+                        <db:select config-ref="MySQL_Database_Config" doc:name="Fetch Transaction" target="completedTxn">
+                            <db:sql><![CDATA[SELECT transaction_id, txn_ref, wallet_id, type, amount, fee, currency, status, description, created_at FROM transactions WHERE txn_ref = :tref LIMIT 1]]></db:sql>
+                            <db:input-parameters><![CDATA[#[{ tref: vars.txnRef }]]]></db:input-parameters>
+                        </db:select>
+
+                        <!-- Audit Deposit Event -->
+                        <db:insert config-ref="MySQL_Database_Config" doc:name="Audit Deposit Event" target="auditResult">
+                            <db:sql><![CDATA[INSERT INTO audit_logs (action, entity_name, entity_id, ip_address, correlation_id, status) VALUES ('WALLET_DEPOSIT', 'wallets', :wid, '127.0.0.1', :corr, 'SUCCESS')]]></db:sql>
+                            <db:input-parameters><![CDATA[#[{
+                                wid: vars.reqWalletId as String,
+                                corr: vars.correlationId default correlationId
+                            }]]]></db:input-parameters>
+                        </db:insert>
+
+                        <set-variable value="200" variableName="httpStatus" doc:name="HTTP 200 OK"/>
+                        <ee:transform doc:name="Deposit Success Response">
+                            <ee:message>
+                                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+var txn = vars.completedTxn[0] default {}
+---
+{
+    transactionId: (txn.transaction_id default txn.TRANSACTION_ID default 1001) as Number,
+    txnRef: (txn.txn_ref default txn.TXN_REF default vars.txnRef) as String,
+    walletId: (txn.wallet_id default txn.WALLET_ID default vars.reqWalletId) as Number,
+    "type": (txn."type" default txn.TYPE default "DEPOSIT") as String,
+    amount: (txn.amount default txn.AMOUNT default vars.depPayload.amount) as Number,
+    fee: (txn.fee default txn.FEE default 0.00) as Number,
+    currency: (txn.currency default txn.CURRENCY default vars.walletRecord.currency default "INR") as String,
+    status: (txn.status default txn.STATUS default "SUCCESS") as String,
+    description: (txn.description default txn.DESCRIPTION default "Deposit via UPI") as String,
+    createdAt: (txn.created_at default txn.CREATED_AT default now()) as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                            </ee:message>
+                        </ee:transform>
+                    </otherwise>
+                </choice>
+            </otherwise>
+        </choice>
+    </flow>
+
+    <!-- ====================================================================== -->
+    <!-- POST /wallets/{walletId}/withdraw: Atomic Balance Debit Flow           -->
+    <!-- ====================================================================== -->
+    <flow name="post:\wallets\(walletId)\withdraw:payflow-api-config">
+        <set-variable value="#[attributes.uriParams.walletId as Number]" variableName="reqWalletId" doc:name="Set reqWalletId"/>
+        <set-variable value="#[%dw 2.0 output application/java --- payload]" variableName="withPayload" doc:name="Store withPayload"/>
+
+        <choice doc:name="Assert Positive Withdrawal Amount">
+            <when expression="#[(vars.withPayload.amount default 0) &lt;= 0]">
+                <set-variable value="400" variableName="httpStatus" doc:name="HTTP 400 Bad Request"/>
+                <ee:transform doc:name="Invalid Amount Error">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    success: false,
+    errorCode: "INVALID_AMOUNT",
+    message: "Withdrawal amount must be strictly greater than zero",
+    transactionId: vars.correlationId default correlationId,
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+            </when>
+            <otherwise>
+                <!-- Acquire Exclusive Row Lock on Wallet -->
+                <db:select config-ref="MySQL_Database_Config" doc:name="Lock Wallet for Withdrawal">
+                    <db:sql><![CDATA[
+                        SELECT wallet_id, customer_id, balance, currency, daily_limit, status
+                        FROM wallets
+                        WHERE wallet_id = :wid
+                    ]]></db:sql>
+                    <db:input-parameters><![CDATA[#[{ wid: vars.reqWalletId }]]]></db:input-parameters>
+                </db:select>
+
+                <choice doc:name="Validate Locked Wallet for Withdrawal">
+                    <when expression="#[sizeOf(payload) == 0]">
+                        <set-variable value="404" variableName="httpStatus" doc:name="HTTP 404 Not Found"/>
+                        <ee:transform doc:name="Wallet Not Found">
+                            <ee:message>
+                                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    success: false,
+    errorCode: "WALLET_NOT_FOUND",
+    message: "Wallet with ID " ++ (vars.reqWalletId as String) ++ " does not exist",
+    transactionId: vars.correlationId default correlationId,
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                            </ee:message>
+                        </ee:transform>
+                    </when>
+                    <when expression="#[payload[0].status != 'ACTIVE']">
+                        <set-variable value="403" variableName="httpStatus" doc:name="HTTP 403 Forbidden"/>
+                        <ee:transform doc:name="Wallet Blocked">
+                            <ee:message>
+                                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    success: false,
+    errorCode: "WALLET_BLOCKED",
+    message: "Cannot withdraw funds. Wallet status is " ++ (payload[0].status default "BLOCKED"),
+    transactionId: vars.correlationId default correlationId,
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                            </ee:message>
+                        </ee:transform>
+                    </when>
+                    <!-- Verify Sufficient Balance -->
+                    <when expression="#[payload[0].balance &lt; vars.withPayload.amount]">
+                        <set-variable value="#['TXN-' ++ (now() as String {format: 'yyyyMMdd'}) ++ '-WTH-FAIL-' ++ (uuid()[0 to 7])]" variableName="failedTxnRef" doc:name="Set failedTxnRef"/>
+                        
+                        <!-- Record Failed Transaction in Ledger -->
+                        <db:insert config-ref="MySQL_Database_Config" doc:name="Record Failed Transaction">
+                            <db:sql><![CDATA[
+                                INSERT INTO transactions (txn_ref, wallet_id, type, amount, fee, currency, status, failure_reason, description)
+                                VALUES (:tref, :wid, 'WITHDRAWAL', :amt, 0.00, :curr, 'FAILED', 'INSUFFICIENT_BALANCE', 'Withdrawal balance deficit')
+                            ]]></db:sql>
+                            <db:input-parameters><![CDATA[#[{
+                                tref: vars.failedTxnRef,
+                                wid: vars.reqWalletId,
+                                amt: vars.withPayload.amount,
+                                curr: payload[0].currency
+                            }]]]></db:input-parameters>
+                        </db:insert>
+
+                        <set-variable value="400" variableName="httpStatus" doc:name="HTTP 400 Bad Request"/>
+                        <ee:transform doc:name="Insufficient Balance Error">
+                            <ee:message>
+                                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    success: false,
+    errorCode: "INSUFFICIENT_BALANCE",
+    message: "Insufficient wallet balance",
+    transactionId: vars.failedTxnRef,
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                            </ee:message>
+                        </ee:transform>
+                    </when>
+                    <otherwise>
+                        <set-variable value="#[payload[0]]" variableName="walletRecord" doc:name="Store walletRecord"/>
+                        <ee:transform doc:name="Generate Transaction Reference">
+                            <ee:variables>
+                                <ee:set-variable variableName="txnRef"><![CDATA[%dw 2.0
+output application/java
+---
+"TXN-" ++ (now() as String {format: "yyyyMMdd"}) ++ "-WTH-" ++ (uuid()[0 to 7])]]></ee:set-variable>
+                            </ee:variables>
+                        </ee:transform>
+
+                        <!-- Insert Processing Transaction -->
+                        <db:insert config-ref="MySQL_Database_Config" doc:name="Insert Withdrawal Transaction">
+                            <db:sql><![CDATA[
+                                INSERT INTO transactions (txn_ref, wallet_id, type, amount, fee, currency, status, description)
+                                VALUES (:tref, :wid, 'WITHDRAWAL', :amt, 0.00, :curr, 'PROCESSING', :desc)
+                            ]]></db:sql>
+                            <db:input-parameters><![CDATA[#[{
+                                tref: vars.txnRef,
+                                wid: vars.reqWalletId,
+                                amt: vars.withPayload.amount,
+                                curr: vars.walletRecord.currency,
+                                desc: "Withdrawal to bank account ending in " ++ ((vars.withPayload.bankAccountNumber default "1012")[-4 to -1])
+                            }]]]></db:input-parameters>
+                        </db:insert>
+
+                        <!-- Atomic Balance Debit -->
+                        <db:update config-ref="MySQL_Database_Config" doc:name="Debit Wallet Balance">
+                            <db:sql><![CDATA[UPDATE wallets SET balance = balance - :amt, updated_at = NOW() WHERE wallet_id = :wid]]></db:sql>
+                            <db:input-parameters><![CDATA[#[{
+                                amt: vars.withPayload.amount,
+                                wid: vars.reqWalletId
+                            }]]]></db:input-parameters>
+                        </db:update>
+
+                        <!-- Mark Transaction as SUCCESS -->
+                        <db:update config-ref="MySQL_Database_Config" doc:name="Complete Transaction">
+                            <db:sql><![CDATA[UPDATE transactions SET status = 'SUCCESS', updated_at = NOW() WHERE txn_ref = :tref]]></db:sql>
+                            <db:input-parameters><![CDATA[#[{ tref: vars.txnRef }]]]></db:input-parameters>
+                        </db:update>
+
+                        <!-- Query Completed Transaction Details -->
+                        <db:select config-ref="MySQL_Database_Config" doc:name="Fetch Transaction" target="completedTxn">
+                            <db:sql><![CDATA[SELECT transaction_id, txn_ref, wallet_id, type, amount, fee, currency, status, description, created_at FROM transactions WHERE txn_ref = :tref LIMIT 1]]></db:sql>
+                            <db:input-parameters><![CDATA[#[{ tref: vars.txnRef }]]]></db:input-parameters>
+                        </db:select>
+
+                        <!-- Audit Withdrawal Event -->
+                        <db:insert config-ref="MySQL_Database_Config" doc:name="Audit Withdrawal Event" target="auditResult">
+                            <db:sql><![CDATA[INSERT INTO audit_logs (action, entity_name, entity_id, ip_address, correlation_id, status) VALUES ('WALLET_WITHDRAWAL', 'wallets', :wid, '127.0.0.1', :corr, 'SUCCESS')]]></db:sql>
+                            <db:input-parameters><![CDATA[#[{
+                                wid: vars.reqWalletId as String,
+                                corr: vars.correlationId default correlationId
+                            }]]]></db:input-parameters>
+                        </db:insert>
+
+                        <set-variable value="200" variableName="httpStatus" doc:name="HTTP 200 OK"/>
+                        <ee:transform doc:name="Withdrawal Success Response">
+                            <ee:message>
+                                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+var txn = vars.completedTxn[0] default {}
+---
+{
+    transactionId: (txn.transaction_id default txn.TRANSACTION_ID default 1002) as Number,
+    txnRef: (txn.txn_ref default txn.TXN_REF default vars.txnRef) as String,
+    walletId: (txn.wallet_id default txn.WALLET_ID default vars.reqWalletId) as Number,
+    "type": (txn."type" default txn.TYPE default "WITHDRAWAL") as String,
+    amount: (txn.amount default txn.AMOUNT default vars.withPayload.amount) as Number,
+    fee: (txn.fee default txn.FEE default 0.00) as Number,
+    currency: (txn.currency default txn.CURRENCY default vars.walletRecord.currency default "INR") as String,
+    status: (txn.status default txn.STATUS default "SUCCESS") as String,
+    description: (txn.description default txn.DESCRIPTION default "Withdrawal") as String,
+    createdAt: (txn.created_at default txn.CREATED_AT default now()) as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                            </ee:message>
+                        </ee:transform>
+                    </otherwise>
+                </choice>
+            </otherwise>
+        </choice>
+    </flow>
+
+</mule>

@@ -1,0 +1,13 @@
+{
+  "success": true,
+  "data": {
+    "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyXzEwMDEiLCJ1c2VySWQiOjEwMDEsImN1c3RvbWVySWQiOjUwMSwicm9sZSI6IkNVU1RPTUVSIn0.abcdef",
+    "refreshToken": "ref_882940219483019283",
+    "tokenType": "Bearer",
+    "expiresIn": 3600,
+    "role": "CUSTOMER",
+    "userId": 1001,
+    "customerId": 501
+  },
+  "timestamp": "2026-10-06T17:30:00Z"
+}

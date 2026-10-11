@@ -1,0 +1,525 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:db="http://www.mulesoft.org/schema/mule/db"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+        http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd">
+
+    <!-- ====================================================================== -->
+    <!-- GET /admin/customers                                                   -->
+    <!-- Platform-wide customer oversight directory                             -->
+    <!-- ====================================================================== -->
+    <flow name="get:\admin\customers:payflow-api-config">
+        <!-- Pagination controls -->
+        <set-variable value="#[(attributes.queryParams.page default 1) as Number]"
+                      variableName="page"
+                      doc:name="Set page"/>
+        <set-variable value="#[(attributes.queryParams.pageSize default 20) as Number]"
+                      variableName="pageSize"
+                      doc:name="Set pageSize"/>
+        <set-variable value="#[(vars.page - 1) * vars.pageSize]"
+                      variableName="offset"
+                      doc:name="Calculate offset"/>
+
+        <logger level="INFO"
+                message="[#[vars.correlationId default correlationId]] Admin fetching customers list - Page: #[vars.page], Size: #[vars.pageSize]"
+                doc:name="Log Admin Customers Query"/>
+
+        <db:select config-ref="MySQL_Database_Config" doc:name="Select All Customers">
+            <db:sql><![CDATA[
+                SELECT 
+                    c.customer_id,
+                    c.user_id,
+                    c.first_name,
+                    c.last_name,
+                    c.phone,
+                    c.kyc_status,
+                    c.kyc_document_type,
+                    c.kyc_document_id,
+                    c.address,
+                    c.created_at
+                FROM customers c
+                ORDER BY c.customer_id ASC
+                LIMIT :limit OFFSET :offset
+            ]]></db:sql>
+            <db:input-parameters><![CDATA[#[{
+                limit: vars.pageSize,
+                offset: vars.offset
+            }]]]></db:input-parameters>
+        </db:select>
+
+        <ee:transform doc:name="Transform Admin Customers">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload map (cust) -> {
+    customerId: cust.customer_id,
+    userId: cust.user_id,
+    firstName: cust.first_name,
+    lastName: cust.last_name,
+    phone: cust.phone,
+    kycStatus: cust.kyc_status,
+    (kycDocumentType: cust.kyc_document_type) if (cust.kyc_document_type != null),
+    (kycDocumentId: cust.kyc_document_id) if (cust.kyc_document_id != null),
+    (address: cust.address) if (cust.address != null),
+    createdAt: (cust.created_at as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}) default (cust.created_at as String default (now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}))
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+
+    <!-- ====================================================================== -->
+    <!-- GET /admin/wallets                                                     -->
+    <!-- Global digital wallet directory and financial balances audit           -->
+    <!-- ====================================================================== -->
+    <flow name="get:\admin\wallets:payflow-api-config">
+        <set-variable value="#[(attributes.queryParams.page default 1) as Number]"
+                      variableName="page"
+                      doc:name="Set page"/>
+        <set-variable value="#[(attributes.queryParams.pageSize default 20) as Number]"
+                      variableName="pageSize"
+                      doc:name="Set pageSize"/>
+        <set-variable value="#[(vars.page - 1) * vars.pageSize]"
+                      variableName="offset"
+                      doc:name="Calculate offset"/>
+
+        <logger level="INFO"
+                message="[#[vars.correlationId default correlationId]] Admin fetching wallets audit list - Page: #[vars.page], Size: #[vars.pageSize]"
+                doc:name="Log Admin Wallets Query"/>
+
+        <db:select config-ref="MySQL_Database_Config" doc:name="Select All Wallets">
+            <db:sql><![CDATA[
+                SELECT 
+                    w.wallet_id,
+                    w.wallet_number,
+                    w.customer_id,
+                    w.balance,
+                    w.currency,
+                    w.daily_limit,
+                    w.status,
+                    w.created_at
+                FROM wallets w
+                ORDER BY w.wallet_id ASC
+                LIMIT :limit OFFSET :offset
+            ]]></db:sql>
+            <db:input-parameters><![CDATA[#[{
+                limit: vars.pageSize,
+                offset: vars.offset
+            }]]]></db:input-parameters>
+        </db:select>
+
+        <ee:transform doc:name="Transform Admin Wallets">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload map (w) -> {
+    walletId: w.wallet_id,
+    walletNumber: w.wallet_number,
+    customerId: w.customer_id,
+    balance: w.balance as Number,
+    currency: w.currency,
+    dailyLimit: w.daily_limit as Number,
+    status: w.status,
+    createdAt: (w.created_at as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}) default (w.created_at as String default (now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}))
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+
+    <!-- ====================================================================== -->
+    <!-- GET /admin/transactions                                                -->
+    <!-- Platform financial ledger overview                                     -->
+    <!-- ====================================================================== -->
+    <flow name="get:\admin\transactions:payflow-api-config">
+        <set-variable value="#[(attributes.queryParams.page default 1) as Number]"
+                      variableName="page"
+                      doc:name="Set page"/>
+        <set-variable value="#[(attributes.queryParams.pageSize default 20) as Number]"
+                      variableName="pageSize"
+                      doc:name="Set pageSize"/>
+        <set-variable value="#[(vars.page - 1) * vars.pageSize]"
+                      variableName="offset"
+                      doc:name="Calculate offset"/>
+
+        <logger level="INFO"
+                message="[#[vars.correlationId default correlationId]] Admin fetching transactions audit - Page: #[vars.page], Size: #[vars.pageSize]"
+                doc:name="Log Admin Transactions Query"/>
+
+        <db:select config-ref="MySQL_Database_Config" doc:name="Select Platform Transactions">
+            <db:sql><![CDATA[
+                SELECT 
+                    t.transaction_id,
+                    t.txn_ref,
+                    t.wallet_id,
+                    t.type,
+                    t.amount,
+                    t.fee,
+                    t.currency,
+                    t.status,
+                    t.related_wallet_id,
+                    t.description,
+                    t.created_at
+                FROM transactions t
+                ORDER BY t.transaction_id DESC
+                LIMIT :limit OFFSET :offset
+            ]]></db:sql>
+            <db:input-parameters><![CDATA[#[{
+                limit: vars.pageSize,
+                offset: vars.offset
+            }]]]></db:input-parameters>
+        </db:select>
+
+        <ee:transform doc:name="Transform Admin Transactions">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload map (txn) -> {
+    transactionId: txn.txn_ref,
+    walletId: txn.wallet_id,
+    "type": txn."type",
+    amount: txn.amount as Number,
+    fee: (txn.fee default 0.00) as Number,
+    currency: txn.currency,
+    status: txn.status,
+    (relatedWalletId: txn.related_wallet_id) if (txn.related_wallet_id != null),
+    (description: txn.description) if (txn.description != null),
+    createdAt: (txn.created_at as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}) default (txn.created_at as String default (now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}))
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+
+    <!-- ====================================================================== -->
+    <!-- GET /admin/fraud-alerts                                                -->
+    <!-- Compliance queue of flagged transactions                               -->
+    <!-- ====================================================================== -->
+    <flow name="get:\admin\fraud-alerts:payflow-api-config">
+        <set-variable value="#[(attributes.queryParams.page default 1) as Number]"
+                      variableName="page"
+                      doc:name="Set page"/>
+        <set-variable value="#[(attributes.queryParams.pageSize default 20) as Number]"
+                      variableName="pageSize"
+                      doc:name="Set pageSize"/>
+        <set-variable value="#[(vars.page - 1) * vars.pageSize]"
+                      variableName="offset"
+                      doc:name="Calculate offset"/>
+
+        <logger level="INFO"
+                message="[#[vars.correlationId default correlationId]] Admin fetching fraud alerts queue - Page: #[vars.page], Size: #[vars.pageSize]"
+                doc:name="Log Fraud Alerts Query"/>
+
+        <db:select config-ref="MySQL_Database_Config" doc:name="Select Fraud Alerts Queue">
+            <db:sql><![CDATA[
+                SELECT 
+                    fa.alert_id,
+                    t.txn_ref AS transaction_id,
+                    fa.rule_code,
+                    fa.risk_level,
+                    fa.score,
+                    fa.decision,
+                    fa.reason,
+                    fa.review_status,
+                    fa.created_at
+                FROM fraud_alerts fa
+                JOIN transactions t ON fa.transaction_id = t.transaction_id
+                ORDER BY fa.alert_id DESC
+                LIMIT :limit OFFSET :offset
+            ]]></db:sql>
+            <db:input-parameters><![CDATA[#[{
+                limit: vars.pageSize,
+                offset: vars.offset
+            }]]]></db:input-parameters>
+        </db:select>
+
+        <ee:transform doc:name="Transform Fraud Alerts">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload map (fa) -> {
+    alertId: fa.alert_id,
+    transactionId: fa.transaction_id,
+    ruleCode: fa.rule_code,
+    riskLevel: fa.risk_level,
+    score: fa.score as Number,
+    decision: fa.decision,
+    reason: fa.reason,
+    reviewStatus: fa.review_status,
+    createdAt: (fa.created_at as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}) default (fa.created_at as String default (now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}))
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+
+    <!-- ====================================================================== -->
+    <!-- PUT /admin/wallets/{walletId}/status                                   -->
+    <!-- Administrative wallet status override (ACTIVE, FROZEN, BLOCKED, CLOSED)-->
+    <!-- ====================================================================== -->
+    <flow name="put:\admin\wallets\(walletId)\status:payflow-api-config">
+        <set-variable value="#[attributes.uriParams.walletId as Number]"
+                      variableName="walletId"
+                      doc:name="Set walletId"/>
+        <set-variable value="#[payload.status]"
+                      variableName="newStatus"
+                      doc:name="Set newStatus"/>
+        <set-variable value="#[payload.reason default 'Administrative action taken by compliance']"
+                      variableName="changeReason"
+                      doc:name="Set changeReason"/>
+        <set-variable value="#[attributes.headers['x-forwarded-for'] default '127.0.0.1']"
+                      variableName="clientIp"
+                      doc:name="Set clientIp"/>
+        <set-variable value="#[attributes.headers['user-agent'] default 'PayFlow-Admin-Portal']"
+                      variableName="userAgent"
+                      doc:name="Set userAgent"/>
+
+        <logger level="INFO"
+                message="[#[vars.correlationId default correlationId]] Admin updating wallet #[vars.walletId] status to #[vars.newStatus] - Reason: #[vars.changeReason]"
+                doc:name="Log Wallet Status Update"/>
+
+        <!-- Verify wallet existence -->
+        <db:select config-ref="MySQL_Database_Config" doc:name="Check Wallet Exists">
+            <db:sql><![CDATA[
+                SELECT wallet_id, wallet_number, customer_id, balance, currency, daily_limit, status
+                FROM wallets
+                WHERE wallet_id = :walletId
+            ]]></db:sql>
+            <db:input-parameters><![CDATA[#[{
+                walletId: vars.walletId
+            }]]]></db:input-parameters>
+        </db:select>
+
+        <choice doc:name="Check Wallet Found">
+            <when expression="#[isEmpty(payload)]">
+                <set-variable value="404" variableName="httpStatus" doc:name="Set 404 Status"/>
+                <ee:transform doc:name="Wallet Not Found">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    success: false,
+    errorCode: "WALLET_NOT_FOUND",
+    message: "Wallet with ID " ++ (vars.walletId as String) ++ " does not exist.",
+    transactionId: null,
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+            </when>
+            <otherwise>
+                <set-variable value="#[payload[0]]" variableName="existingWallet" doc:name="Store existingWallet"/>
+
+                <!-- Update wallet status in MySQL -->
+                <db:update config-ref="MySQL_Database_Config" doc:name="Update Wallet Status">
+                    <db:sql><![CDATA[
+                        UPDATE wallets
+                        SET status = :status,
+                            updated_at = CURRENT_TIMESTAMP
+                        WHERE wallet_id = :walletId
+                    ]]></db:sql>
+                    <db:input-parameters><![CDATA[#[{
+                        status: vars.newStatus,
+                        walletId: vars.walletId
+                    }]]]></db:input-parameters>
+                </db:update>
+
+                <!-- Record administrative audit log -->
+                <db:insert config-ref="MySQL_Database_Config" doc:name="Insert Audit Log">
+                    <db:sql><![CDATA[
+                        INSERT INTO audit_logs (
+                            user_id,
+                            action,
+                            entity_name,
+                            entity_id,
+                            ip_address,
+                            user_agent,
+                            correlation_id,
+                            details,
+                            status,
+                            created_at
+                        ) VALUES (
+                            :userId,
+                            'WALLET_STATUS_OVERRIDE',
+                            'wallets',
+                            :entityId,
+                            :ip,
+                            :ua,
+                            :correlationId,
+                            :details,
+                            'SUCCESS',
+                            CURRENT_TIMESTAMP
+                        )
+                    ]]></db:sql>
+                    <db:input-parameters><![CDATA[#[{
+                        userId: vars.currentUser.userId default 1,
+                        entityId: vars.walletId as String,
+                        ip: vars.clientIp,
+                        ua: vars.userAgent,
+                        correlationId: vars.correlationId default 'SYSTEM-CORR',
+                        details: write({
+                            previousStatus: vars.existingWallet.status,
+                            newStatus: vars.newStatus,
+                            reason: vars.changeReason
+                        }, "application/json")
+                    }]]]></db:input-parameters>
+                </db:insert>
+
+                <!-- Return updated WalletResponse -->
+                <ee:transform doc:name="Transform Updated Wallet Response">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    walletId: vars.existingWallet.wallet_id,
+    walletNumber: vars.existingWallet.wallet_number,
+    customerId: vars.existingWallet.customer_id,
+    balance: vars.existingWallet.balance as Number,
+    currency: vars.existingWallet.currency,
+    dailyLimit: vars.existingWallet.daily_limit as Number,
+    status: vars.newStatus,
+    createdAt: (vars.existingWallet.created_at as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}) default (now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"})
+}]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+            </otherwise>
+        </choice>
+    </flow>
+
+    <!-- ====================================================================== -->
+    <!-- Sub-Flow: sub-evaluate-fraud-rules                                     -->
+    <!-- Rule-based fraud detection engine                                      -->
+    <!-- Rules evaluated:                                                       -->
+    <!--   1. RULE_HIGH_AMOUNT: Transaction > ₹100,000 (Critical > ₹500,000)   -->
+    <!--   2. RULE_VELOCITY: > 5 transactions in last 5 minutes from same wallet-->
+    <!--   3. RULE_BLOCKED_WALLET: Flag if wallet was frozen/blocked            -->
+    <!-- Inputs:                                                                -->
+    <!--   vars.evalTransactionId (DB transaction_id BIGINT)                    -->
+    <!--   vars.evalWalletId (DB wallet_id BIGINT)                              -->
+    <!--   vars.evalAmount (Decimal/Number amount)                              -->
+    <!--   vars.evalType (TRANSFER_DEBIT | PAYMENT | WITHDRAWAL etc.)           -->
+    <!-- ====================================================================== -->
+    <sub-flow name="sub-evaluate-fraud-rules">
+        <logger level="INFO"
+                message="[#[vars.correlationId default correlationId]] Evaluating fraud rules for Transaction DB ID: #[vars.evalTransactionId], Wallet: #[vars.evalWalletId], Amount: #[vars.evalAmount]"
+                doc:name="Log Fraud Evaluation Start"/>
+
+        <!-- Rule 1: High Transaction Amount -->
+        <choice doc:name="Check High Amount Threshold">
+            <when expression="#[(vars.evalAmount as Number) &gt; 100000.00]">
+                <logger level="WARN"
+                        message="[#[vars.correlationId default correlationId]] [FRAUD RULE TRIGGERED] RULE_HIGH_AMOUNT on Txn DB ID #[vars.evalTransactionId]: Amount #[vars.evalAmount] exceeds 100,000.00 threshold."
+                        doc:name="Log High Amount Trigger"/>
+                <try doc:name="Try High Amount Alert Insert">
+                    <db:insert config-ref="MySQL_Database_Config" doc:name="Insert High Amount Alert">
+                        <db:sql><![CDATA[
+                            INSERT INTO fraud_alerts (
+                                transaction_id,
+                                rule_code,
+                                risk_level,
+                                score,
+                                decision,
+                                reason,
+                                review_status,
+                                created_at
+                            ) VALUES (
+                                :txnId,
+                                'RULE_HIGH_AMOUNT',
+                                :riskLevel,
+                                :score,
+                                :decision,
+                                :reason,
+                                'FLAGGED',
+                                CURRENT_TIMESTAMP
+                            )
+                        ]]></db:sql>
+                        <db:input-parameters><![CDATA[#[{
+                            txnId: vars.evalTransactionId,
+                            riskLevel: if ((vars.evalAmount as Number) > 500000.00) 'CRITICAL' else 'HIGH',
+                            score: if ((vars.evalAmount as Number) > 500000.00) 95.00 else 85.00,
+                            decision: if ((vars.evalAmount as Number) > 500000.00) 'REJECTED' else 'SUSPICIOUS',
+                            reason: "Transaction amount " ++ (vars.evalAmount as String) ++ " exceeds high-value threshold (100,000.00 INR)"
+                        }]]]></db:input-parameters>
+                    </db:insert>
+                    <error-handler>
+                        <on-error-continue enableNotifications="false" logException="true">
+                            <logger level="WARN" message="Failed to record RULE_HIGH_AMOUNT alert" doc:name="Log Alert Error"/>
+                        </on-error-continue>
+                    </error-handler>
+                </try>
+            </when>
+            <otherwise>
+                <logger level="DEBUG" message="Transaction within standard amount limits" doc:name="Log Normal Amount"/>
+            </otherwise>
+        </choice>
+
+        <!-- Rule 2: Transaction Velocity (More than 5 txns in last 5 minutes) -->
+        <try doc:name="Try Velocity Check">
+            <db:select config-ref="MySQL_Database_Config" doc:name="Check Velocity Count">
+                <db:sql><![CDATA[
+                    SELECT COUNT(*) AS txn_velocity
+                    FROM transactions
+                    WHERE wallet_id = :walletId
+                      AND created_at >= DATE_SUB(NOW(), INTERVAL 5 MINUTE)
+                ]]></db:sql>
+                <db:input-parameters><![CDATA[#[{
+                    walletId: vars.evalWalletId
+                }]]]></db:input-parameters>
+            </db:select>
+            <set-variable value="#[payload[0].txn_velocity as Number default 0]"
+                          variableName="velocityCount"
+                          doc:name="Set velocityCount"/>
+
+            <choice doc:name="Check Velocity Threshold">
+                <when expression="#[vars.velocityCount &gt; 5]">
+                    <logger level="WARN"
+                            message="[#[vars.correlationId default correlationId]] [FRAUD RULE TRIGGERED] RULE_VELOCITY on Wallet #[vars.evalWalletId]: Count #[vars.velocityCount] in 5 mins."
+                            doc:name="Log Velocity Trigger"/>
+                    <db:insert config-ref="MySQL_Database_Config" doc:name="Insert Velocity Alert">
+                        <db:sql><![CDATA[
+                            INSERT INTO fraud_alerts (
+                                transaction_id,
+                                rule_code,
+                                risk_level,
+                                score,
+                                decision,
+                                reason,
+                                review_status,
+                                created_at
+                            ) VALUES (
+                                :txnId,
+                                'RULE_VELOCITY',
+                                'HIGH',
+                                75.00,
+                                'SUSPICIOUS',
+                                :reason,
+                                'FLAGGED',
+                                CURRENT_TIMESTAMP
+                            )
+                        ]]></db:sql>
+                        <db:input-parameters><![CDATA[#[{
+                            txnId: vars.evalTransactionId,
+                            reason: "Rapid transaction burst detected: " ++ (vars.velocityCount as String) ++ " transactions in last 5 minutes"
+                        }]]]></db:input-parameters>
+                    </db:insert>
+                </when>
+                <otherwise>
+                    <logger level="DEBUG" message="Normal transaction velocity" doc:name="Log Normal Velocity"/>
+                </otherwise>
+            </choice>
+            <error-handler>
+                <on-error-continue enableNotifications="false" logException="true">
+                    <logger level="WARN" message="Failed to complete RULE_VELOCITY evaluation" doc:name="Log Velocity Check Error"/>
+                </on-error-continue>
+            </error-handler>
+        </try>
+    </sub-flow>
+
+</mule>

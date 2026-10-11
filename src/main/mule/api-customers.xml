@@ -1,0 +1,428 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:db="http://www.mulesoft.org/schema/mule/db"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+        http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd">
+
+    <!-- ====================================================================== -->
+    <!-- POST /customers: Explicit Customer Profile Creation                    -->
+    <!-- ====================================================================== -->
+    <flow name="post:\customers:payflow-api-config">
+        <set-variable value="#[%dw 2.0 output application/java --- payload]" variableName="custPayload" doc:name="Store custPayload"/>
+
+        <!-- Check if customer already exists for user_id or phone -->
+        <db:select config-ref="MySQL_Database_Config" doc:name="Check Existing Customer">
+            <db:sql><![CDATA[SELECT customer_id, user_id, first_name, last_name, phone, kyc_status, address, created_at FROM customers WHERE user_id = :uid OR phone = :phone LIMIT 1]]></db:sql>
+            <db:input-parameters><![CDATA[#[{
+                uid: vars.custPayload.userId default 1001,
+                phone: vars.custPayload.phone
+            }]]]></db:input-parameters>
+        </db:select>
+
+        <choice doc:name="Customer Exists?">
+            <when expression="#[sizeOf(payload) &gt; 0]">
+                <set-variable value="200" variableName="httpStatus" doc:name="HTTP 200 OK"/>
+                <ee:transform doc:name="Existing Customer Response">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    success: true,
+    data: {
+        customerId: payload[0].customer_id,
+        userId: payload[0].user_id,
+        firstName: payload[0].first_name,
+        lastName: payload[0].last_name,
+        phone: payload[0].phone,
+        kycStatus: payload[0].kyc_status,
+        address: payload[0].address default null,
+        createdAt: payload[0].created_at as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"} default (now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"})
+    },
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+            </when>
+            <otherwise>
+                <!-- Insert into customers table -->
+                <db:insert config-ref="MySQL_Database_Config" doc:name="Insert Customer">
+                    <db:sql><![CDATA[
+                        INSERT INTO customers (user_id, first_name, last_name, phone, kyc_status, address)
+                        VALUES (:uid, :fname, :lname, :phone, 'PENDING', :addr)
+                    ]]></db:sql>
+                    <db:input-parameters><![CDATA[#[{
+                        uid: vars.custPayload.userId default 1001,
+                        fname: vars.custPayload.firstName,
+                        lname: vars.custPayload.lastName,
+                        phone: vars.custPayload.phone,
+                        addr: vars.custPayload.address default null
+                    }]]]></db:input-parameters>
+                </db:insert>
+
+                <!-- Retrieve Generated customer_id -->
+                <db:select config-ref="MySQL_Database_Config" doc:name="Get Generated customer_id">
+                    <db:sql><![CDATA[SELECT customer_id, user_id, first_name, last_name, phone, kyc_status, address, created_at FROM customers WHERE phone = :phone ORDER BY customer_id DESC LIMIT 1]]></db:sql>
+                    <db:input-parameters><![CDATA[#[{ phone: vars.custPayload.phone }]]]></db:input-parameters>
+                </db:select>
+
+                <set-variable value="201" variableName="httpStatus" doc:name="HTTP 201 Created"/>
+                <ee:transform doc:name="Create Customer Response">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    success: true,
+    data: {
+        customerId: payload[0].customer_id,
+        userId: vars.custPayload.userId default 1001,
+        firstName: vars.custPayload.firstName,
+        lastName: vars.custPayload.lastName,
+        phone: vars.custPayload.phone,
+        kycStatus: "PENDING",
+        address: vars.custPayload.address default null,
+        createdAt: payload[0].created_at as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"} default (now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"})
+    },
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+            </otherwise>
+        </choice>
+    </flow>
+
+    <!-- ====================================================================== -->
+    <!-- GET /customers/{customerId}: Retrieve Profile Details                  -->
+    <!-- ====================================================================== -->
+    <flow name="get:\customers\(customerId):payflow-api-config">
+        <set-variable value="#[attributes.uriParams.customerId as Number]" variableName="reqCustomerId" doc:name="Set reqCustomerId"/>
+
+        <db:select config-ref="MySQL_Database_Config" doc:name="Query Customer Details">
+            <db:sql><![CDATA[
+                SELECT c.customer_id, c.user_id, c.first_name, c.last_name, c.phone, c.kyc_status, c.address, c.created_at, u.email
+                FROM customers c
+                JOIN users u ON c.user_id = u.user_id
+                WHERE c.customer_id = :cid
+                LIMIT 1
+            ]]></db:sql>
+            <db:input-parameters><![CDATA[#[{ cid: vars.reqCustomerId }]]]></db:input-parameters>
+        </db:select>
+
+        <choice doc:name="Customer Exists?">
+            <when expression="#[sizeOf(payload) == 0]">
+                <set-variable value="404" variableName="httpStatus" doc:name="HTTP 404 Not Found"/>
+                <ee:transform doc:name="Customer Not Found">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    success: false,
+    errorCode: "CUSTOMER_NOT_FOUND",
+    message: "Customer with ID " ++ (vars.reqCustomerId as String) ++ " does not exist",
+    transactionId: vars.correlationId default correlationId,
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+            </when>
+            <otherwise>
+                <ee:transform doc:name="Customer Details Response">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+var record = payload[0]
+---
+{
+    success: true,
+    data: {
+        customerId: record.customer_id,
+        userId: record.user_id,
+        firstName: record.first_name,
+        lastName: record.last_name,
+        phone: record.phone,
+        email: record.email,
+        kycStatus: record.kyc_status,
+        address: record.address,
+        createdAt: record.created_at as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+    },
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+            </otherwise>
+        </choice>
+    </flow>
+
+    <!-- ====================================================================== -->
+    <!-- PUT /customers/{customerId}: Update Profile Information               -->
+    <!-- ====================================================================== -->
+    <flow name="put:\customers\(customerId):payflow-api-config">
+        <set-variable value="#[attributes.uriParams.customerId as Number]" variableName="reqCustomerId" doc:name="Set reqCustomerId"/>
+        <set-variable value="#[%dw 2.0 output application/java --- payload]" variableName="updatePayload" doc:name="Store updatePayload"/>
+
+        <!-- Assert Customer Exists -->
+        <db:select config-ref="MySQL_Database_Config" doc:name="Assert Customer Exists">
+            <db:sql><![CDATA[SELECT customer_id, user_id FROM customers WHERE customer_id = :cid LIMIT 1]]></db:sql>
+            <db:input-parameters><![CDATA[#[{ cid: vars.reqCustomerId }]]]></db:input-parameters>
+        </db:select>
+
+        <choice doc:name="Check Existence">
+            <when expression="#[sizeOf(payload) == 0]">
+                <set-variable value="404" variableName="httpStatus" doc:name="HTTP 404 Not Found"/>
+                <ee:transform doc:name="Customer Not Found">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    success: false,
+    errorCode: "CUSTOMER_NOT_FOUND",
+    message: "Cannot update non-existent customer with ID " ++ (vars.reqCustomerId as String),
+    transactionId: vars.correlationId default correlationId,
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+            </when>
+            <otherwise>
+                <set-variable value="#[payload[0].user_id]" variableName="custUserId" doc:name="Set custUserId"/>
+                <!-- Update Customer Record -->
+                <db:update config-ref="MySQL_Database_Config" doc:name="Update Customer Details">
+                    <db:sql><![CDATA[
+                        UPDATE customers 
+                        SET phone = COALESCE(:phone, phone),
+                            address = COALESCE(:addr, address),
+                            first_name = COALESCE(:fname, first_name),
+                            last_name = COALESCE(:lname, last_name),
+                            updated_at = NOW()
+                        WHERE customer_id = :cid
+                    ]]></db:sql>
+                    <db:input-parameters><![CDATA[#[{
+                        cid: vars.reqCustomerId,
+                        phone: vars.updatePayload.phone,
+                        addr: vars.updatePayload.address,
+                        fname: vars.updatePayload.firstName,
+                        lname: vars.updatePayload.lastName
+                    }]]]></db:input-parameters>
+                </db:update>
+
+                <!-- Audit Log Profile Update -->
+                <db:insert config-ref="MySQL_Database_Config" doc:name="Audit Profile Update">
+                    <db:sql><![CDATA[INSERT INTO audit_logs (user_id, action, entity_name, entity_id, ip_address, correlation_id, status) VALUES (:uid, 'CUSTOMER_PROFILE_UPDATED', 'customers', :cid, '127.0.0.1', :corr, 'SUCCESS')]]></db:sql>
+                    <db:input-parameters><![CDATA[#[{
+                        uid: vars.custUserId,
+                        cid: vars.reqCustomerId,
+                        corr: vars.correlationId default correlationId
+                    }]]]></db:input-parameters>
+                </db:insert>
+
+                <!-- Query Updated Record -->
+                <db:select config-ref="MySQL_Database_Config" doc:name="Fetch Updated Customer">
+                    <db:sql><![CDATA[SELECT customer_id, user_id, first_name, last_name, phone, kyc_status, address, created_at FROM customers WHERE customer_id = :cid]]></db:sql>
+                    <db:input-parameters><![CDATA[#[{ cid: vars.reqCustomerId }]]]></db:input-parameters>
+                </db:select>
+
+                <ee:transform doc:name="Update Customer Response">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+var record = payload[0]
+---
+{
+    success: true,
+    data: {
+        customerId: record.customer_id,
+        userId: record.user_id,
+        firstName: record.first_name,
+        lastName: record.last_name,
+        phone: record.phone,
+        kycStatus: record.kyc_status,
+        address: record.address,
+        createdAt: record.created_at as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+    },
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+            </otherwise>
+        </choice>
+    </flow>
+
+    <!-- ====================================================================== -->
+    <!-- DELETE /customers/{customerId}: Deactivate Customer Profile (Soft Delete)-->
+    <!-- ====================================================================== -->
+    <flow name="delete:\customers\(customerId):payflow-api-config">
+        <set-variable value="#[attributes.uriParams.customerId as Number]" variableName="reqCustomerId" doc:name="Set reqCustomerId"/>
+
+        <db:select config-ref="MySQL_Database_Config" doc:name="Get User ID for Customer">
+            <db:sql><![CDATA[SELECT user_id FROM customers WHERE customer_id = :cid LIMIT 1]]></db:sql>
+            <db:input-parameters><![CDATA[#[{ cid: vars.reqCustomerId }]]]></db:input-parameters>
+        </db:select>
+
+        <choice doc:name="Customer Exists for Deactivation?">
+            <when expression="#[sizeOf(payload) == 0]">
+                <set-variable value="404" variableName="httpStatus" doc:name="HTTP 404 Not Found"/>
+                <ee:transform doc:name="Customer Not Found">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    success: false,
+    errorCode: "CUSTOMER_NOT_FOUND",
+    message: "Cannot deactivate non-existent customer with ID " ++ (vars.reqCustomerId as String),
+    transactionId: vars.correlationId default correlationId,
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+            </when>
+            <otherwise>
+                <set-variable value="#[payload[0].user_id]" variableName="targetUserId" doc:name="Set targetUserId"/>
+
+                <!-- Soft Deactivate User -->
+                <db:update config-ref="MySQL_Database_Config" doc:name="Soft Deactivate User">
+                    <db:sql><![CDATA[UPDATE users SET status = 'DEACTIVATED', updated_at = NOW() WHERE user_id = :uid]]></db:sql>
+                    <db:input-parameters><![CDATA[#[{ uid: vars.targetUserId }]]]></db:input-parameters>
+                </db:update>
+
+                <!-- Audit Log Deactivation -->
+                <db:insert config-ref="MySQL_Database_Config" doc:name="Audit Deactivation">
+                    <db:sql><![CDATA[INSERT INTO audit_logs (user_id, action, entity_name, entity_id, ip_address, correlation_id, status) VALUES (:uid, 'CUSTOMER_DEACTIVATED', 'customers', :cid, '127.0.0.1', :corr, 'SUCCESS')]]></db:sql>
+                    <db:input-parameters><![CDATA[#[{
+                        uid: vars.targetUserId,
+                        cid: vars.reqCustomerId,
+                        corr: vars.correlationId default correlationId
+                    }]]]></db:input-parameters>
+                </db:insert>
+
+                <ee:transform doc:name="Deactivation Confirmation">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    success: true,
+    message: "Customer account ID " ++ (vars.reqCustomerId as String) ++ " has been deactivated successfully",
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+            </otherwise>
+        </choice>
+    </flow>
+
+    <!-- ====================================================================== -->
+    <!-- GET /customers/{customerId}/transfers: Customer Transfer History       -->
+    <!-- ====================================================================== -->
+    <flow name="get:\customers\(customerId)\transfers:payflow-api-config">
+        <set-variable value="#[attributes.uriParams.customerId as Number]" variableName="reqCustomerId" doc:name="Set reqCustomerId"/>
+
+        <db:select config-ref="MySQL_Database_Config" doc:name="Query Customer Transfers">
+            <db:sql><![CDATA[
+                SELECT t.txn_ref AS transferId,
+                       t.wallet_id AS senderWalletId,
+                       t.related_wallet_id AS receiverWalletId,
+                       t.amount,
+                       t.fee,
+                       w.balance AS senderRemainingBalance,
+                       t.status
+                FROM transactions t
+                JOIN wallets w ON t.wallet_id = w.wallet_id
+                WHERE w.customer_id = :cid AND t.type IN ('TRANSFER_DEBIT', 'TRANSFER_CREDIT')
+                ORDER BY t.created_at DESC
+                LIMIT :lim OFFSET :off
+            ]]></db:sql>
+            <db:input-parameters><![CDATA[#[{
+                cid: vars.reqCustomerId,
+                lim: (attributes.queryParams.limit default 20) as Number,
+                off: (((attributes.queryParams.page default 1) as Number) - 1) * ((attributes.queryParams.limit default 20) as Number)
+            }]]]></db:input-parameters>
+        </db:select>
+
+        <ee:transform doc:name="Transform Customer Transfers">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload map (item) -> {
+    transferId: item.transferId,
+    senderWalletId: item.senderWalletId,
+    receiverWalletId: item.receiverWalletId default 0,
+    amount: item.amount,
+    fee: item.fee default 0.00,
+    senderRemainingBalance: item.senderRemainingBalance,
+    status: item.status
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+
+    <!-- ====================================================================== -->
+    <!-- GET /customers/{customerId}/transactions: Customer Ledger Statement    -->
+    <!-- ====================================================================== -->
+    <flow name="get:\customers\(customerId)\transactions:payflow-api-config">
+        <set-variable value="#[attributes.uriParams.customerId as Number]" variableName="reqCustomerId" doc:name="Set reqCustomerId"/>
+        <set-variable value="#[attributes.queryParams.'type']" variableName="filterType" doc:name="Set filterType"/>
+        <set-variable value="#[attributes.queryParams.status]" variableName="filterStatus" doc:name="Set filterStatus"/>
+
+        <db:select config-ref="MySQL_Database_Config" doc:name="Query Customer Transactions">
+            <db:sql><![CDATA[
+                SELECT t.transaction_id,
+                       t.txn_ref,
+                       t.wallet_id,
+                       t.type,
+                       t.amount,
+                       t.fee,
+                       t.currency,
+                       t.status,
+                       t.related_wallet_id,
+                       t.description,
+                       t.created_at
+                FROM transactions t
+                JOIN wallets w ON t.wallet_id = w.wallet_id
+                WHERE w.customer_id = :cid
+                  AND (:ftype IS NULL OR t.type = :ftype)
+                  AND (:fstatus IS NULL OR t.status = :fstatus)
+                ORDER BY t.created_at DESC
+                LIMIT :lim OFFSET :off
+            ]]></db:sql>
+            <db:input-parameters><![CDATA[#[{
+                cid: vars.reqCustomerId,
+                ftype: vars.filterType,
+                fstatus: vars.filterStatus,
+                lim: (attributes.queryParams.limit default 20) as Number,
+                off: (((attributes.queryParams.page default 1) as Number) - 1) * ((attributes.queryParams.limit default 20) as Number)
+            }]]]></db:input-parameters>
+        </db:select>
+
+        <ee:transform doc:name="Transform Customer Transactions">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload map (item) -> {
+    transactionId: item.transaction_id,
+    txnRef: item.txn_ref,
+    walletId: item.wallet_id,
+    "type": item."type",
+    amount: item.amount,
+    fee: item.fee default 0.00,
+    currency: item.currency,
+    status: item.status,
+    (relatedWalletId: item.related_wallet_id) if (item.related_wallet_id != null),
+    (description: item.description) if (item.description != null),
+    createdAt: item.created_at as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+
+</mule>

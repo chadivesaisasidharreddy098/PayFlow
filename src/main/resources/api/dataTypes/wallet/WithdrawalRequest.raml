@@ -1,0 +1,33 @@
+#%RAML 1.0 DataType
+description: Schema to withdraw funds from a wallet to a bank account
+type: object
+properties:
+  amount:
+    type: number
+    minimum: 1.00
+    example: 2000.00
+  currency:
+    type: string
+    required: false
+    minLength: 3
+    maxLength: 3
+    default: "INR"
+    example: "INR"
+  bankAccountNumber:
+    type: string
+    minLength: 9
+    maxLength: 18
+    example: "987654321012"
+  ifscCode:
+    type: string
+    required: false
+    pattern: ^[A-Z]{4}0[A-Z0-9]{6}$
+    example: "HDFC0001234"
+  bankIfsc:
+    type: string
+    required: false
+    example: "HDFC0001234"
+  beneficiaryName:
+    type: string
+    required: false
+    example: "Sai Sasidhar"
