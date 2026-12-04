@@ -25,13 +25,16 @@
   "author": "chadivesaisasidharreddy098 <sasidhargithub@outlook.in>",
   "repository": {
     "type": "git",
-    "url": "https://github.com/chadivesaisasidharreddy098/FintechAPI.git"
+    "url": "https://github.com/chadivesaisasidharreddy098/PayFlow.git"
   },
   "license": "UNLICENSED",
   "engines": {
     "node": ">=18.0.0"
   },
   "dependencies": {
+    "@capacitor/android": "^9.0.0",
+    "@capacitor/cli": "^9.0.0",
+    "@capacitor/core": "^9.0.0",
     "mysql2": "^3.11.0",
     "node-cron": "^3.0.3",
     "pdfkit": "^0.15.0"
