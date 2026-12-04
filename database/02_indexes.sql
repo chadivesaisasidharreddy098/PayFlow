@@ -33,11 +33,12 @@ CREATE INDEX `idx_transactions_status` ON `transactions` (`status`);
 CREATE INDEX `idx_transactions_type` ON `transactions` (`type`);
 CREATE INDEX `idx_transactions_created_at` ON `transactions` (`created_at` DESC);
 CREATE INDEX `idx_transactions_related_wallet` ON `transactions` (`related_wallet_id`);
+CREATE INDEX `idx_transactions_row_hash` ON `transactions` (`row_hash`);
 
 -- ----------------------------------------------------------------------------
 -- Indexes for payments
 -- ----------------------------------------------------------------------------
-CREATE INDEX `idx_payments_order_merchant` ON `payments` (`merchant_id`, `order_id`);
+CREATE UNIQUE INDEX `idx_payments_order_merchant` ON `payments` (`merchant_id`, `order_id`);
 CREATE INDEX `idx_payments_status` ON `payments` (`status`);
 CREATE INDEX `idx_payments_created_at` ON `payments` (`created_at` DESC);
 
@@ -66,3 +67,26 @@ CREATE INDEX `idx_audit_logs_created_at` ON `audit_logs` (`created_at` DESC);
 CREATE INDEX `idx_fraud_alerts_status_date` ON `fraud_alerts` (`review_status`, `created_at` DESC);
 CREATE INDEX `idx_fraud_alerts_risk_level` ON `fraud_alerts` (`risk_level`);
 CREATE INDEX `idx_fraud_alerts_transaction_id` ON `fraud_alerts` (`transaction_id`);
+
+-- ----------------------------------------------------------------------------
+-- Indexes for idempotency_keys
+-- ----------------------------------------------------------------------------
+CREATE INDEX `idx_idempotency_expires_at` ON `idempotency_keys` (`expires_at`);
+
+-- ----------------------------------------------------------------------------
+-- Indexes for payee_addresses
+-- ----------------------------------------------------------------------------
+CREATE INDEX `idx_payee_addresses_wallet_id` ON `payee_addresses` (`wallet_id`);
+CREATE INDEX `idx_payee_addresses_customer_id` ON `payee_addresses` (`customer_id`);
+CREATE INDEX `idx_payee_addresses_status` ON `payee_addresses` (`status`);
+
+-- ----------------------------------------------------------------------------
+-- Indexes for vaults, groups, wallet_locks, payment_requests, and disputes
+-- ----------------------------------------------------------------------------
+CREATE INDEX `idx_vaults_wallet_id` ON `vaults` (`wallet_id`);
+CREATE INDEX `idx_group_members_group_id` ON `group_members` (`group_id`);
+CREATE INDEX `idx_group_expenses_group_id` ON `group_expenses` (`group_id`);
+CREATE INDEX `idx_wallet_locks_due` ON `wallet_locks` (`status`, `unlock_at`);
+CREATE INDEX `idx_wallet_locks_wallet_id` ON `wallet_locks` (`wallet_id`, `status`);
+CREATE INDEX `idx_payment_requests_status` ON `payment_requests` (`status`, `expires_at`);
+CREATE INDEX `idx_disputes_status_txn` ON `disputes` (`status`, `transaction_id`);

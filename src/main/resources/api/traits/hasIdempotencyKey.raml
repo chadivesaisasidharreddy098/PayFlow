@@ -1,8 +1,0 @@
-#%RAML 1.0 Trait
-description: Enforces idempotency key header for state-mutating financial operations
-headers:
-  Idempotency-Key:
-    description: Unique UUID v4 token supplied by client to prevent duplicate transaction execution on retries
-    type: string
-    required: true
-    example: "9f8a31e2-54b1-4d1a-b620-83ef10283921"

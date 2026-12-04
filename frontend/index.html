@@ -1,0 +1,772 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <title>PayFlow | Sovereign Transaction & Compliance Console</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a href="#main-workspace" class="skip-link visually-hidden">Skip to main workspace</a>
+
+  <!-- Live announcement region for screen readers -->
+  <div id="sr-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- ======================================================================
+       AUTHENTICATION VIEW (In-Memory JWT Only — Never Stored in localStorage)
+       ====================================================================== -->
+  <main id="login-screen" class="login-screen" tabindex="-1">
+    <section class="login-card" aria-labelledby="login-heading">
+      <div class="brand-lockup">
+        <span class="brand-mark" aria-hidden="true">PF</span>
+        <div>
+          <h1 id="login-heading">PayFlow Core</h1>
+          <p class="text-secondary">Flat-ledger FinTech &amp; Compliance Console</p>
+        </div>
+      </div>
+
+      <p class="security-note">
+        Session tokens are kept strictly in JavaScript memory and are cleared when the tab closes or reloads.
+      </p>
+
+      <div id="login-error" class="alert-error" role="alert" hidden></div>
+
+      <div class="auth-tabs" role="tablist" aria-label="Authentication mode">
+        <button type="button" id="tab-signin" class="auth-tab-btn auth-tab-btn--active" role="tab" aria-selected="true">
+          Sign In
+        </button>
+        <button type="button" id="tab-register" class="auth-tab-btn" role="tab" aria-selected="false">
+          Create Account
+        </button>
+      </div>
+
+      <form id="login-form" class="stack-form" novalidate>
+        <div class="field-group">
+          <label for="login-username">Username or Email</label>
+          <input
+            type="text"
+            id="login-username"
+            name="username"
+            autocomplete="username"
+            placeholder="e.g. saisasidhar"
+            required
+          >
+        </div>
+
+        <div class="field-group">
+          <label for="login-password">Password</label>
+          <input
+            type="password"
+            id="login-password"
+            name="password"
+            autocomplete="current-password"
+            placeholder="Enter password"
+            required
+          >
+        </div>
+
+        <button type="submit" id="login-submit-btn" class="btn btn-primary btn-full">
+          Sign In
+        </button>
+      </form>
+
+      <form id="register-form" class="stack-form" novalidate hidden>
+        <div class="field-group">
+          <label for="reg-fullname">Full Name</label>
+          <input
+            type="text"
+            id="reg-fullname"
+            name="fullName"
+            autocomplete="name"
+            placeholder="e.g. Sai Sasidhar"
+            required
+          >
+        </div>
+
+        <div class="field-group">
+          <label for="reg-username">Username</label>
+          <input
+            type="text"
+            id="reg-username"
+            name="username"
+            autocomplete="username"
+            placeholder="e.g. sasidharacc"
+            required
+          >
+        </div>
+
+        <div class="field-group">
+          <label for="reg-email">Email</label>
+          <input
+            type="email"
+            id="reg-email"
+            name="email"
+            autocomplete="email"
+            placeholder="e.g. sasidharacc@gmail.com"
+            required
+          >
+        </div>
+
+        <div class="field-group">
+          <label for="reg-password">Password (min 8 characters)</label>
+          <input
+            type="password"
+            id="reg-password"
+            name="password"
+            autocomplete="new-password"
+            placeholder="Minimum 8 characters"
+            minlength="8"
+            required
+          >
+        </div>
+
+        <button type="submit" id="register-submit-btn" class="btn btn-primary btn-full">
+          Create Customer Account
+        </button>
+      </form>
+
+      <div class="demo-roles" aria-label="Quick fill demo credentials">
+        <span class="demo-roles-label">Quick fill demo role (Password#2026):</span>
+        <div class="demo-roles-row">
+          <button type="button" class="btn btn-secondary btn-sm" data-demo-user="saisasidhar" data-demo-pass="Password#2026">
+            Customer
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm" data-demo-user="merchant_aws" data-demo-pass="Password#2026">
+            Merchant
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm" data-demo-user="compliance_officer" data-demo-pass="Password#2026">
+            Compliance
+          </button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ======================================================================
+       MAIN 3-PANEL APPLICATION WORKSPACE
+       ====================================================================== -->
+  <div id="app-shell" class="app-shell" hidden>
+    <header class="topbar">
+      <div class="topbar-brand">
+        <span class="brand-mark" aria-hidden="true">PF</span>
+        <div>
+          <h1 class="topbar-title">PayFlow Console</h1>
+          <p class="topbar-sub" id="session-identity">Authenticated session</p>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <!-- Feature 1: Ledger Integrity Badge (compliance polls GET /api/v1/ledger/verify) -->
+        <div
+          id="ledger-integrity-badge"
+          class="status-badge status-badge--neutral"
+          role="status"
+          aria-live="polite"
+        >
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="ledger-integrity-text">Ledger status pending</span>
+        </div>
+
+        <button
+          type="button"
+          id="btn-verify-ledger"
+          class="btn btn-secondary btn-icon"
+          data-roles="compliance"
+          aria-label="Verify ledger integrity now"
+          title="Run GET /api/v1/ledger/verify"
+        >
+          ↻
+        </button>
+
+        <span id="current-role-badge" class="role-badge">ROLE</span>
+
+        <button type="button" id="btn-logout" class="btn btn-secondary btn-sm">
+          Sign Out
+        </button>
+      </div>
+    </header>
+
+    <main id="main-workspace" class="workspace-grid" tabindex="-1">
+      <!-- LEFT PANEL: WALLETS & ROLE-SCOPED ACTIONS -->
+      <section
+        id="panel-wallets"
+        class="panel panel--active"
+        data-panel="wallets"
+        aria-labelledby="wallets-heading"
+      >
+        <div class="panel-header">
+          <div>
+            <h2 id="wallets-heading">Wallets &amp; Transfers</h2>
+            <p class="panel-subtitle" id="wallets-subtitle">Real-time balances and atomic P2P execution</p>
+          </div>
+          <button
+            type="button"
+            id="btn-refresh-wallets"
+            class="btn btn-secondary btn-icon"
+            data-roles="customer,compliance"
+            aria-label="Refresh wallets"
+            title="Refresh wallets"
+          >
+            ↻
+          </button>
+        </div>
+
+        <div id="wallets-error" class="alert-error" role="alert" hidden></div>
+
+        <div id="wallets-loading" class="skeleton-stack" aria-hidden="true" hidden>
+          <div class="skeleton skeleton-card"></div>
+          <div class="skeleton skeleton-card"></div>
+        </div>
+
+        <div id="wallets-empty" class="empty-state" hidden>
+          <p id="wallets-empty-msg">No wallets available for your current scope.</p>
+          <button type="button" id="btn-wallets-empty-action" class="btn btn-secondary btn-sm">
+            Reload Wallets
+          </button>
+        </div>
+
+        <div id="wallets-list" class="wallets-list" aria-live="polite"></div>
+
+        <!-- Left Panel Feature Sub-Tabs -->
+        <div class="subtab-bar" id="wallet-tool-tabs" role="tablist" aria-label="Wallet and payment tools">
+          <button type="button" class="subtab-btn subtab-btn--active" data-left-tab="transfers" data-roles="customer,merchant" role="tab" aria-selected="true">Transfers &amp; Billing</button>
+          <button type="button" class="subtab-btn" data-left-tab="vaults" data-roles="customer,compliance" role="tab" aria-selected="false">Vaults &amp; Locks</button>
+          <button type="button" class="subtab-btn" data-left-tab="requests" data-roles="customer,merchant,compliance" role="tab" aria-selected="false">Pay Links &amp; VPA</button>
+          <button type="button" class="subtab-btn" data-left-tab="groups" data-roles="customer,merchant,compliance" role="tab" aria-selected="false">Group Split</button>
+        </div>
+
+        <div class="tool-pane tool-pane--active" data-left-pane="transfers">
+        <!-- Customer-Only: P2P Transfer Form -->
+        <form id="transfer-form" class="panel-form" data-roles="customer" novalidate hidden>
+          <h3 class="form-title">Send Atomic P2P Transfer</h3>
+
+          <div id="transfer-feedback" class="alert-banner" role="status" aria-live="polite" hidden></div>
+
+          <div class="field-row">
+            <div class="field-group">
+              <label for="transfer-source">Source Wallet ID</label>
+              <input type="number" id="transfer-source" name="sourceWalletId" value="201" min="1" required>
+            </div>
+            <div class="field-group">
+              <label for="transfer-target">Target Wallet ID</label>
+              <input type="number" id="transfer-target" name="targetWalletId" value="202" min="1" required>
+            </div>
+          </div>
+
+          <div class="field-row">
+            <div class="field-group">
+              <label for="transfer-amount">Amount (INR)</label>
+              <input type="number" id="transfer-amount" name="amount" value="250" min="0.01" step="0.01" required>
+            </div>
+            <div class="field-group">
+              <label for="transfer-note">Reference Note</label>
+              <input type="text" id="transfer-note" name="note" value="Settlement transfer" maxlength="80">
+            </div>
+          </div>
+
+          <div class="idempotency-meta">
+            <span>Idempotency-Key:</span>
+            <code id="transfer-idempotency-display">—</code>
+          </div>
+
+          <div id="preflight-confirm-card" class="preflight-card" role="region" aria-label="Transfer budget preflight confirmation" hidden>
+            <div class="preflight-header">
+              <strong>Budget Preflight Check</strong>
+              <span id="preflight-status-pill" class="status-badge status-badge--neutral">PENDING</span>
+            </div>
+            <div id="preflight-metrics" class="metrics-grid"></div>
+            <ul id="preflight-reasons" class="fraud-reasons" hidden></ul>
+            <div class="preflight-actions">
+              <button type="button" id="btn-confirm-send" class="btn btn-primary btn-sm">Confirm &amp; Send</button>
+              <button type="button" id="btn-dismiss-preflight" class="btn btn-secondary btn-sm">Edit Transfer</button>
+            </div>
+          </div>
+
+          <div class="field-row">
+            <button type="button" id="btn-preflight-transfer" class="btn btn-secondary">
+              Check Budget
+            </button>
+            <button type="submit" id="btn-submit-transfer" class="btn btn-primary">
+              Submit P2P Transfer
+            </button>
+          </div>
+        </form>
+
+        <!-- Customer-Only: Quick Deposit Funds -->
+        <form id="deposit-form" class="panel-form" data-roles="customer" novalidate hidden>
+          <h3 class="form-title">Deposit Funds to Wallet</h3>
+          <div id="deposit-feedback" class="alert-banner" role="status" aria-live="polite" hidden></div>
+          <div class="field-row">
+            <div class="field-group">
+              <label for="deposit-amount">Amount (INR)</label>
+              <input type="number" id="deposit-amount" value="5000" min="1" step="0.01" required>
+            </div>
+            <div class="field-group">
+              <label for="deposit-rail">Payment Rail</label>
+              <input type="text" id="deposit-rail" value="UPI 2.0 Instant" maxlength="40">
+            </div>
+          </div>
+          <button type="submit" id="btn-submit-deposit" class="btn btn-secondary btn-full">
+            Deposit Funds
+          </button>
+        </form>
+
+        <!-- Merchant-Only: GST Invoice Generator & Refund Form -->
+        <form id="merchant-invoice-form" class="panel-form" data-roles="merchant" novalidate hidden>
+          <h3 class="form-title">Generate GST Invoice PDF</h3>
+          <div id="merchant-feedback" class="alert-banner" role="status" aria-live="polite" hidden></div>
+
+          <div class="field-row">
+            <div class="field-group">
+              <label for="gst-invoice-number">Invoice Number</label>
+              <input type="text" id="gst-invoice-number" value="INV-MERCH-2026-01" required>
+            </div>
+            <div class="field-group">
+              <label for="gst-amount">Taxable Amount (INR)</label>
+              <input type="number" id="gst-amount" value="5000" min="1" step="0.01" required>
+            </div>
+          </div>
+
+          <div class="field-row">
+            <div class="field-group">
+              <label for="gst-supplier-state">Supplier State</label>
+              <input type="text" id="gst-supplier-state" value="29" maxlength="2" required>
+            </div>
+            <div class="field-group">
+              <label for="gst-recipient-state">Recipient State</label>
+              <input type="text" id="gst-recipient-state" value="36" maxlength="2" required>
+            </div>
+          </div>
+
+          <div class="field-row">
+            <div class="field-group">
+              <label for="gst-merchant-gstin">Merchant GSTIN</label>
+              <input type="text" id="gst-merchant-gstin" value="29AABCA1234D1Z5" maxlength="15" required>
+            </div>
+            <div class="field-group">
+              <label for="gst-customer-name">Customer Name</label>
+              <input type="text" id="gst-customer-name" value="Sai Sasidhar" required>
+            </div>
+          </div>
+
+          <div class="field-row">
+            <div class="field-group">
+              <label for="gst-customer-gstin">Customer GSTIN (optional)</label>
+              <input type="text" id="gst-customer-gstin" placeholder="15-char GSTIN or blank" maxlength="15">
+            </div>
+            <div class="field-group">
+              <label for="gst-description">Line Item Description</label>
+              <input type="text" id="gst-description" value="Cloud Infrastructure Settlement">
+            </div>
+          </div>
+
+          <button type="submit" id="btn-generate-gst-pdf" class="btn btn-primary btn-full">
+            Download GST Invoice PDF
+          </button>
+
+          <div class="field-row" style="margin-top: 8px;">
+            <div class="field-group">
+              <label for="gst-payment-ref">Existing Payment Ref</label>
+              <input type="text" id="gst-payment-ref" value="PAY-SEED-1003" placeholder="PAY-...">
+            </div>
+            <div class="field-group" style="justify-content: flex-end;">
+              <button type="button" id="btn-download-payment-pdf" class="btn btn-secondary">
+                Download By Payment Ref
+              </button>
+            </div>
+          </div>
+        </form>
+        </div>
+
+        <!-- SUB-PANE B: Round-Up Savings Vaults & Time-Locked Funds -->
+        <div class="tool-pane" data-left-pane="vaults" hidden>
+          <form id="vault-create-form" class="panel-form" data-roles="customer,compliance" novalidate>
+            <h3 class="form-title">Round-Up Savings Vault</h3>
+            <div id="vault-feedback" class="alert-banner" role="status" aria-live="polite" hidden></div>
+            <div class="field-row">
+              <div class="field-group">
+                <label for="vault-wallet-id">Wallet ID</label>
+                <input type="number" id="vault-wallet-id" value="201" min="1" required>
+              </div>
+              <div class="field-group">
+                <label for="vault-goal-amount">Goal Amount (INR)</label>
+                <input type="number" id="vault-goal-amount" value="500" min="1" step="0.01" required>
+              </div>
+            </div>
+            <div class="field-row">
+              <button type="submit" id="btn-create-vault" class="btn btn-primary">Create Vault</button>
+              <button type="button" id="btn-inspect-vault" class="btn btn-secondary">Inspect Vault #</button>
+            </div>
+            <div class="field-group">
+              <label for="vault-inspect-id">Vault ID (for progress &amp; completion estimate)</label>
+              <input type="number" id="vault-inspect-id" placeholder="Auto-filled after creation" min="1">
+            </div>
+            <div id="vault-output" class="feature-output" hidden></div>
+          </form>
+
+          <form id="lock-create-form" class="panel-form" data-roles="customer,compliance" novalidate>
+            <h3 class="form-title">Time-Locked Funds</h3>
+            <div id="lock-feedback" class="alert-banner" role="status" aria-live="polite" hidden></div>
+            <div class="field-row">
+              <div class="field-group">
+                <label for="lock-wallet-id">Wallet ID</label>
+                <input type="number" id="lock-wallet-id" value="201" min="1" required>
+              </div>
+              <div class="field-group">
+                <label for="lock-amount">Lock Amount (INR)</label>
+                <input type="number" id="lock-amount" value="1000" min="1" step="0.01" required>
+              </div>
+            </div>
+            <div class="field-row">
+              <div class="field-group">
+                <label for="lock-unlock-at">Unlock At (ISO Timestamp)</label>
+                <input type="text" id="lock-unlock-at" placeholder="2026-12-31T00:00:00Z">
+              </div>
+              <div class="field-group">
+                <label for="lock-goal-vault-id">Or Unlock On Vault ID</label>
+                <input type="number" id="lock-goal-vault-id" placeholder="Optional Vault ID" min="1">
+              </div>
+            </div>
+            <div class="field-row">
+              <button type="submit" id="btn-create-lock" class="btn btn-primary">Lock Funds</button>
+              <button type="button" id="btn-refresh-locks" class="btn btn-secondary">Refresh Locks</button>
+            </div>
+            <button type="button" id="btn-release-due-locks" class="btn btn-verified btn-sm" data-roles="compliance">
+              Run Due-Lock Release Job Now
+            </button>
+            <div id="locks-output" class="feature-output" hidden></div>
+          </form>
+        </div>
+
+        <!-- SUB-PANE C: Payment Request Links & VPA/QR Lookup -->
+        <div class="tool-pane" data-left-pane="requests" hidden>
+          <form id="request-create-form" class="panel-form" novalidate>
+            <h3 class="form-title">Payment Request Links</h3>
+            <div id="request-feedback" class="alert-banner" role="status" aria-live="polite" hidden></div>
+            <div class="field-row">
+              <div class="field-group">
+                <label for="req-wallet-id">Creator Wallet ID</label>
+                <input type="number" id="req-wallet-id" value="201" min="1" required>
+              </div>
+              <div class="field-group">
+                <label for="req-amount">Amount (INR)</label>
+                <input type="number" id="req-amount" value="250" min="1" step="0.01" required>
+              </div>
+            </div>
+            <div class="field-row">
+              <div class="field-group">
+                <label for="req-expires-mins">Expires In (minutes)</label>
+                <input type="number" id="req-expires-mins" value="60" min="1">
+              </div>
+              <div class="field-group">
+                <label for="req-max-uses">Max Uses</label>
+                <input type="number" id="req-max-uses" value="1" min="1">
+              </div>
+            </div>
+            <div class="field-group">
+              <label for="req-description">Description</label>
+              <input type="text" id="req-description" value="Dinner bill request" maxlength="120">
+            </div>
+            <button type="submit" id="btn-create-request" class="btn btn-primary btn-full">
+              Create Payment Request Link
+            </button>
+
+            <div class="field-row" style="margin-top: 8px;">
+              <div class="field-group">
+                <label for="req-lookup-id">Request ID</label>
+                <input type="text" id="req-lookup-id" placeholder="REQ-...">
+              </div>
+              <div class="field-group">
+                <label for="req-payer-wallet">Payer Wallet ID</label>
+                <input type="number" id="req-payer-wallet" value="202" min="1">
+              </div>
+            </div>
+            <div class="field-row">
+              <button type="button" id="btn-lookup-request" class="btn btn-secondary">Lookup Link</button>
+              <button type="button" id="btn-pay-request" class="btn btn-primary" data-roles="customer,compliance">Pay Link</button>
+            </div>
+            <div id="request-output" class="feature-output" hidden></div>
+          </form>
+
+          <form id="vpa-qr-form" class="panel-form" novalidate>
+            <h3 class="form-title">VPA Lookup (@payflow) &amp; QR Payload</h3>
+            <div id="vpa-feedback" class="alert-banner" role="status" aria-live="polite" hidden></div>
+            <div class="field-group">
+              <label for="vpa-input">Virtual Payment Address</label>
+              <input type="text" id="vpa-input" value="aws@payflow" placeholder="name@payflow" required>
+            </div>
+            <div class="field-row">
+              <div class="field-group">
+                <label for="vpa-amount">Optional Amount (INR)</label>
+                <input type="number" id="vpa-amount" placeholder="e.g. 1500" min="0.01" step="0.01">
+              </div>
+              <div class="field-group">
+                <label for="vpa-note">Optional Note</label>
+                <input type="text" id="vpa-note" placeholder="Invoice payment">
+              </div>
+            </div>
+            <div class="field-row">
+              <button type="button" id="btn-lookup-vpa" class="btn btn-secondary">Lookup VPA</button>
+              <button type="submit" id="btn-generate-qr" class="btn btn-primary">Generate QR Payload</button>
+            </div>
+            <div id="vpa-output" class="feature-output" hidden></div>
+          </form>
+        </div>
+
+        <!-- SUB-PANE D: Group Expense Splitting & Greedy Settlement -->
+        <div class="tool-pane" data-left-pane="groups" hidden>
+          <form id="group-create-form" class="panel-form" novalidate>
+            <h3 class="form-title">Group Expense Splitting</h3>
+            <div id="group-feedback" class="alert-banner" role="status" aria-live="polite" hidden></div>
+            <div class="field-row">
+              <div class="field-group">
+                <label for="group-name">Group Name</label>
+                <input type="text" id="group-name" value="Goa Trip" required>
+              </div>
+              <div class="field-group">
+                <label for="group-currency">Currency</label>
+                <input type="text" id="group-currency" value="INR" maxlength="3">
+              </div>
+            </div>
+            <div class="field-group">
+              <label for="group-members">Members (comma-separated)</label>
+              <input type="text" id="group-members" value="Alice, Bob, Charlie, Diana" required>
+            </div>
+            <button type="submit" id="btn-create-group" class="btn btn-primary btn-full">Create Group</button>
+
+            <div class="field-row" style="margin-top: 8px;">
+              <div class="field-group">
+                <label for="group-id-input">Group ID</label>
+                <input type="number" id="group-id-input" placeholder="Auto-filled" min="1">
+              </div>
+              <div class="field-group">
+                <label for="group-payer-id">Paid By Member ID</label>
+                <input type="number" id="group-payer-id" placeholder="Member ID" min="1">
+              </div>
+            </div>
+            <div class="field-row">
+              <div class="field-group">
+                <label for="group-exp-desc">Expense Description</label>
+                <input type="text" id="group-exp-desc" value="Hotel &amp; Dinner">
+              </div>
+              <div class="field-group">
+                <label for="group-exp-amount">Total Amount (INR)</label>
+                <input type="number" id="group-exp-amount" value="1000" min="1" step="0.01">
+              </div>
+            </div>
+            <div class="field-row">
+              <button type="button" id="btn-add-group-expense" class="btn btn-secondary">Add Expense (Equal)</button>
+              <button type="button" id="btn-settle-group" class="btn btn-primary">Compute Settlement</button>
+            </div>
+            <div id="group-output" class="feature-output" hidden></div>
+          </form>
+        </div>
+      </section>
+
+      <!-- CENTER PANEL: KEYBOARD-NAVIGABLE TRANSACTION LEDGER -->
+      <section
+        id="panel-ledger"
+        class="panel"
+        data-panel="ledger"
+        aria-labelledby="ledger-heading"
+      >
+        <div class="panel-header">
+          <div>
+            <h2 id="ledger-heading">Transaction Ledger</h2>
+            <p class="panel-subtitle">Use ↑/↓ arrow keys to move rows and Enter to inspect hash &amp; FX lock</p>
+          </div>
+          <div class="panel-actions">
+            <label for="ledger-filter" class="visually-hidden">Filter transactions by reference or type</label>
+            <input
+              type="search"
+              id="ledger-filter"
+              class="input-compact"
+              placeholder="Filter ref or type..."
+            >
+            <button
+              type="button"
+              id="btn-refresh-ledger"
+              class="btn btn-secondary btn-icon"
+              aria-label="Refresh transaction ledger"
+              title="Refresh ledger"
+            >
+              ↻
+            </button>
+          </div>
+        </div>
+
+        <!-- Center Panel Feature Sub-Tabs -->
+        <div class="subtab-bar" id="ledger-tool-tabs" role="tablist" aria-label="Ledger, reconciliation, and dispute tools">
+          <button type="button" class="subtab-btn subtab-btn--active" data-center-tab="ledger" role="tab" aria-selected="true">Ledger</button>
+          <button type="button" class="subtab-btn" data-center-tab="reconcile" role="tab" aria-selected="false">CSV Reconcile</button>
+          <button type="button" class="subtab-btn" data-center-tab="disputes" role="tab" aria-selected="false">Disputes</button>
+        </div>
+
+        <div class="tool-pane tool-pane--active" data-center-pane="ledger">
+        <div id="ledger-error" class="alert-error" role="alert" hidden></div>
+
+        <div id="ledger-loading" class="skeleton-stack" aria-hidden="true" hidden>
+          <div class="skeleton skeleton-row"></div>
+          <div class="skeleton skeleton-row"></div>
+          <div class="skeleton skeleton-row"></div>
+          <div class="skeleton skeleton-row"></div>
+        </div>
+
+        <div id="ledger-empty" class="empty-state" hidden>
+          <p id="ledger-empty-msg">No ledger transactions match the current filter.</p>
+          <button type="button" id="btn-ledger-empty-action" class="btn btn-secondary btn-sm">
+            Clear Filter &amp; Reload
+          </button>
+        </div>
+
+        <div id="ledger-table-wrap" class="table-wrap">
+          <table id="ledger-table" aria-describedby="ledger-keyboard-hint">
+            <caption class="visually-hidden">
+              Double-entry transaction ledger with locked FX rate and cryptographic row hashes.
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Reference</th>
+                <th scope="col">Type</th>
+                <th scope="col">Amount</th>
+                <th scope="col">Locked FX</th>
+                <th scope="col">Row Hash</th>
+                <th scope="col">Status</th>
+              </tr>
+            </thead>
+            <tbody id="ledger-tbody"></tbody>
+          </table>
+          <p id="ledger-keyboard-hint" class="table-hint">
+            Keyboard: Focus any row, press ArrowUp / ArrowDown to navigate, Enter to inspect details.
+          </p>
+        </div>
+        </div>
+
+        <!-- CENTER SUB-PANE B: CSV Settlement Reconciliation -->
+        <div class="tool-pane" data-center-pane="reconcile" hidden>
+          <div id="recon-error" class="alert-error" role="alert" hidden></div>
+          <div class="panel-form">
+            <h3 class="form-title">Upload Settlement CSV (reference, amount, date, status)</h3>
+            <div class="field-group">
+              <label for="recon-file-input">Choose CSV File</label>
+              <input type="file" id="recon-file-input" accept=".csv,text/csv">
+            </div>
+            <div class="field-group">
+              <label for="recon-csv-text">CSV Content</label>
+              <textarea id="recon-csv-text" rows="5" class="textarea-mono" placeholder="reference,amount,date,status"></textarea>
+            </div>
+            <div class="field-row">
+              <button type="button" id="btn-load-sample-recon" class="btn btn-secondary">Load Sample CSV</button>
+              <button type="button" id="btn-upload-recon" class="btn btn-primary">Upload &amp; Reconcile</button>
+            </div>
+          </div>
+          <div id="recon-summary-grid" class="metrics-grid" hidden></div>
+          <div id="recon-output" class="feature-output" hidden></div>
+        </div>
+
+        <!-- CENTER SUB-PANE C: Dispute Workflow -->
+        <div class="tool-pane" data-center-pane="disputes" hidden>
+          <div id="dispute-error" class="alert-error" role="alert" hidden></div>
+          <form id="dispute-create-form" class="panel-form" novalidate>
+            <h3 class="form-title">Open &amp; Manage Transaction Disputes</h3>
+            <div class="field-row">
+              <div class="field-group">
+                <label for="dispute-txn-id">Transaction ID</label>
+                <input type="number" id="dispute-txn-id" value="1003" min="1" required>
+              </div>
+              <div class="field-group">
+                <label for="dispute-reason">Dispute Reason</label>
+                <input type="text" id="dispute-reason" value="Duplicate merchant billing" required>
+              </div>
+            </div>
+            <div class="field-row">
+              <button type="submit" id="btn-open-dispute" class="btn btn-primary">Create Dispute</button>
+              <button type="button" id="btn-refresh-disputes" class="btn btn-secondary">Refresh Disputes</button>
+            </div>
+          </form>
+          <div id="disputes-list" class="fraud-list"></div>
+        </div>
+      </section>
+
+      <!-- RIGHT PANEL: FRAUD RADAR & ALERT RESOLUTION -->
+      <section
+        id="panel-fraud"
+        class="panel"
+        data-panel="fraud"
+        aria-labelledby="fraud-heading"
+      >
+        <div class="panel-header">
+          <div>
+            <h2 id="fraud-heading">Fraud Radar</h2>
+            <p class="panel-subtitle">Per-user 30-day baseline (&gt;3σ) &amp; 10-min velocity flags</p>
+          </div>
+          <div class="panel-actions">
+            <span id="fraud-peak-score" class="score-pill" data-roles="compliance">Score: 0</span>
+            <button
+              type="button"
+              id="btn-refresh-fraud"
+              class="btn btn-secondary btn-icon"
+              data-roles="compliance"
+              aria-label="Refresh fraud radar alerts"
+              title="Refresh Fraud Radar"
+            >
+              ↻
+            </button>
+          </div>
+        </div>
+
+        <div id="fraud-error" class="alert-error" role="alert" hidden></div>
+
+        <div id="fraud-loading" class="skeleton-stack" aria-hidden="true" hidden>
+          <div class="skeleton skeleton-card"></div>
+          <div class="skeleton skeleton-card"></div>
+        </div>
+
+        <div id="fraud-restricted" class="empty-state" data-roles="customer,merchant" hidden>
+          <p>
+            Fraud Radar queue and Approve/Lock controls require the <strong>compliance</strong> role.
+            Real-time risk evaluations returned on transfers appear below when flagged.
+          </p>
+          <div id="role-local-fraud-eval" class="local-eval-box" hidden></div>
+        </div>
+
+        <div id="fraud-empty" class="empty-state" data-roles="compliance" hidden>
+          <p>No active flagged transactions in Fraud Radar.</p>
+          <button type="button" id="btn-fraud-empty-action" class="btn btn-secondary btn-sm">
+            Scan Radar Again
+          </button>
+        </div>
+
+        <div id="fraud-alerts-list" class="fraud-list" data-roles="compliance" aria-live="polite"></div>
+      </section>
+    </main>
+
+    <!-- MOBILE BOTTOM TAB BAR (< 768px) -->
+    <nav id="mobile-tabbar" class="mobile-tabbar" aria-label="Workspace panels">
+      <button type="button" class="tabbar-btn tabbar-btn--active" data-tab="wallets" aria-pressed="true">
+        Wallets
+      </button>
+      <button type="button" class="tabbar-btn" data-tab="ledger" aria-pressed="false">
+        Ledger
+      </button>
+      <button type="button" class="tabbar-btn" data-tab="fraud" aria-pressed="false">
+        Fraud Radar
+      </button>
+    </nav>
+  </div>
+
+  <!-- TRANSACTION DETAIL NATIVE DIALOG (Enter key or row click) -->
+  <dialog id="tx-detail-dialog" class="detail-dialog" aria-labelledby="dialog-title">
+    <div class="dialog-header">
+      <h2 id="dialog-title">Transaction Audit Details</h2>
+      <button type="button" id="btn-close-dialog" class="btn btn-secondary btn-icon" aria-label="Close transaction details">
+        ✕
+      </button>
+    </div>
+    <dl id="tx-detail-body" class="detail-grid"></dl>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>

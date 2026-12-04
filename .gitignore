@@ -1,18 +1,17 @@
-# MuleSoft & Maven target
-target/
-.mule/
-.mule_ee*
-.wrapper.anchor
+# Dependencies
+node_modules/
+npm-debug.log*
 
-# IDE files
-.vscode/
+# IDE & OS
 .idea/
+.vscode/
 *.iml
 .project
 .classpath
-
-# Logs & temp
-*.log
-*.tmp
 .DS_Store
 Thumbs.db
+
+# Logs & Temp
+*.log
+*.tmp
+scratch*.json

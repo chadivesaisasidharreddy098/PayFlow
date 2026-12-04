@@ -1,7 +1,0 @@
-{
-  "success": false,
-  "errorCode": "INSUFFICIENT_BALANCE",
-  "message": "Insufficient wallet balance",
-  "transactionId": "TXN-100234",
-  "timestamp": "2026-10-06T17:30:00Z"
-}

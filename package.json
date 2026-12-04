@@ -1,0 +1,43 @@
+{
+  "name": "payflow-fintech-api",
+  "version": "2.0.0",
+  "description": "PayFlow – Enterprise FinTech Payment & Transaction Management Platform",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "test": "node --test tests/verify-http.cjs",
+    "test:e2e": "node --test tests/e2e.playwright.js",
+    "test:jest": "jest",
+    "loadtest": "node scripts/loadtest.js"
+  },
+  "keywords": [
+    "fintech",
+    "payment",
+    "transaction",
+    "wallet",
+    "ledger",
+    "double-entry",
+    "p2p-transfer",
+    "fraud-detection",
+    "3d-secure"
+  ],
+  "author": "chadivesaisasidharreddy098 <sasidhargithub@outlook.in>",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/chadivesaisasidharreddy098/FintechAPI.git"
+  },
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "mysql2": "^3.11.0",
+    "node-cron": "^3.0.3",
+    "pdfkit": "^0.15.0"
+  },
+  "devDependencies": {
+    "jest": "^29.7.0",
+    "supertest": "^7.0.0"
+  }
+}

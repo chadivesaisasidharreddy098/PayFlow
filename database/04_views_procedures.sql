@@ -107,12 +107,26 @@ CREATE PROCEDURE `sp_execute_p2p_transfer`(
 )
 proc_label: BEGIN
     DECLARE v_sender_balance    DECIMAL(15, 2);
+    DECLARE v_sender_limit      DECIMAL(15, 2);
+    DECLARE v_spent_today       DECIMAL(15, 2) DEFAULT 0.00;
     DECLARE v_sender_status     VARCHAR(32);
     DECLARE v_receiver_status   VARCHAR(32);
     DECLARE v_sender_txn_ref    VARCHAR(64);
     DECLARE v_receiver_txn_ref  VARCHAR(64);
+    DECLARE v_debit_txn_id      BIGINT UNSIGNED;
+    DECLARE v_credit_txn_id     BIGINT UNSIGNED;
+    DECLARE v_created_at        DATETIME;
+    DECLARE v_prev_hash         CHAR(64);
+    DECLARE v_debit_row_hash    CHAR(64);
+    DECLARE v_credit_row_hash   CHAR(64);
     DECLARE v_first_lock_id     BIGINT UNSIGNED;
     DECLARE v_second_lock_id    BIGINT UNSIGNED;
+    DECLARE v_lock1_balance     DECIMAL(15, 2);
+    DECLARE v_lock1_limit       DECIMAL(15, 2);
+    DECLARE v_lock1_status      VARCHAR(32);
+    DECLARE v_lock2_balance     DECIMAL(15, 2);
+    DECLARE v_lock2_limit       DECIMAL(15, 2);
+    DECLARE v_lock2_status      VARCHAR(32);
 
     -- Error handler for unexpected SQL exceptions
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
@@ -138,7 +152,7 @@ proc_label: BEGIN
         LEAVE proc_label;
     END IF;
 
-    -- Deterministic lock order to prevent deadlock
+    -- Deterministic ascending lock order to prevent deadlock
     IF p_sender_wallet_id < p_receiver_wallet_id THEN
         SET v_first_lock_id = p_sender_wallet_id;
         SET v_second_lock_id = p_receiver_wallet_id;
@@ -149,16 +163,30 @@ proc_label: BEGIN
 
     START TRANSACTION;
 
-    -- Acquire row locks in deterministic order
-    SELECT balance, status INTO v_sender_balance, v_sender_status
+    -- Acquire row locks strictly in ascending wallet_id order
+    SELECT balance, daily_limit, status
+    INTO v_lock1_balance, v_lock1_limit, v_lock1_status
     FROM `wallets`
-    WHERE `wallet_id` = p_sender_wallet_id
+    WHERE `wallet_id` = v_first_lock_id
     FOR UPDATE;
 
-    SELECT status INTO v_receiver_status
+    SELECT balance, daily_limit, status
+    INTO v_lock2_balance, v_lock2_limit, v_lock2_status
     FROM `wallets`
-    WHERE `wallet_id` = p_receiver_wallet_id
+    WHERE `wallet_id` = v_second_lock_id
     FOR UPDATE;
+
+    IF p_sender_wallet_id < p_receiver_wallet_id THEN
+        SET v_sender_balance = v_lock1_balance;
+        SET v_sender_limit   = v_lock1_limit;
+        SET v_sender_status  = v_lock1_status;
+        SET v_receiver_status = v_lock2_status;
+    ELSE
+        SET v_sender_balance = v_lock2_balance;
+        SET v_sender_limit   = v_lock2_limit;
+        SET v_sender_status  = v_lock2_status;
+        SET v_receiver_status = v_lock1_status;
+    END IF;
 
     -- Validate sender wallet exists and is active
     IF v_sender_status IS NULL THEN
@@ -194,9 +222,24 @@ proc_label: BEGIN
         LEAVE proc_label;
     END IF;
 
-    -- Generate unique transaction references
-    SET v_sender_txn_ref = CONCAT('TXN-', DATE_FORMAT(NOW(), '%Y%m%d%H%i%s'), '-DEB-', LPAD(FLOOR(RAND() * 9999), 4, '0'));
-    SET v_receiver_txn_ref = CONCAT('TXN-', DATE_FORMAT(NOW(), '%Y%m%d%H%i%s'), '-CRE-', LPAD(FLOOR(RAND() * 9999), 4, '0'));
+    -- Verify daily debit limit
+    SELECT COALESCE(SUM(amount), 0.00) INTO v_spent_today
+    FROM `transactions`
+    WHERE `wallet_id` = p_sender_wallet_id
+      AND `type` IN ('WITHDRAWAL', 'TRANSFER_DEBIT', 'PAYMENT')
+      AND `status` = 'SUCCESS'
+      AND DATE(`created_at`) = CURDATE();
+
+    IF (v_spent_today + p_amount) > v_sender_limit THEN
+        ROLLBACK;
+        SET p_out_status = 'DAILY_LIMIT_EXCEEDED';
+        SET p_out_message = 'Transfer exceeds wallet daily debit limit';
+        LEAVE proc_label;
+    END IF;
+
+    -- Generate collision-resistant unique transaction references
+    SET v_sender_txn_ref = CONCAT('TXN-', DATE_FORMAT(NOW(), '%Y%m%d%H%i%s'), '-DEB-', REPLACE(SUBSTRING(UUID(), 1, 8), '-', ''));
+    SET v_receiver_txn_ref = CONCAT('TXN-', DATE_FORMAT(NOW(), '%Y%m%d%H%i%s'), '-CRE-', REPLACE(SUBSTRING(UUID(), 1, 8), '-', ''));
 
     -- Debit sender wallet
     UPDATE `wallets`
@@ -208,12 +251,35 @@ proc_label: BEGIN
     SET `balance` = `balance` + p_amount, `updated_at` = NOW()
     WHERE `wallet_id` = p_receiver_wallet_id;
 
-    -- Insert paired ledger entries
-    INSERT INTO `transactions` (`txn_ref`, `wallet_id`, `type`, `amount`, `fee`, `currency`, `status`, `related_wallet_id`, `description`, `created_at`)
-    VALUES (v_sender_txn_ref, p_sender_wallet_id, 'TRANSFER_DEBIT', p_amount, 0.00, 'INR', 'SUCCESS', p_receiver_wallet_id, p_note, NOW());
+    -- Insert paired double-entry ledger records with SHA-256 hash chain inside same transaction
+    SET v_created_at = UTC_TIMESTAMP();
+    SET v_prev_hash = REPEAT('0', 64);
 
-    INSERT INTO `transactions` (`txn_ref`, `wallet_id`, `type`, `amount`, `fee`, `currency`, `status`, `related_wallet_id`, `description`, `created_at`)
-    VALUES (v_receiver_txn_ref, p_receiver_wallet_id, 'TRANSFER_CREDIT', p_amount, 0.00, 'INR', 'SUCCESS', p_sender_wallet_id, p_note, NOW());
+    SELECT `row_hash` INTO v_prev_hash
+    FROM `transactions`
+    ORDER BY `transaction_id` DESC
+    LIMIT 1
+    FOR UPDATE;
+
+    INSERT INTO `transactions` (`txn_ref`, `wallet_id`, `type`, `amount`, `fee`, `currency`, `status`, `related_wallet_id`, `description`, `prev_hash`, `row_hash`, `created_at`)
+    VALUES (v_sender_txn_ref, p_sender_wallet_id, 'TRANSFER_DEBIT', p_amount, 0.00, 'INR', 'SUCCESS', p_receiver_wallet_id, p_note, v_prev_hash, REPEAT('0', 64), v_created_at);
+
+    SET v_debit_txn_id = LAST_INSERT_ID();
+    SET v_debit_row_hash = SHA2(CONCAT_WS('|', v_debit_txn_id, p_sender_wallet_id, CAST(p_amount AS DECIMAL(15, 2)), 'INR', 'TRANSFER_DEBIT', DATE_FORMAT(v_created_at, '%Y-%m-%d %H:%i:%s'), v_prev_hash), 256);
+
+    UPDATE `transactions`
+    SET `row_hash` = v_debit_row_hash
+    WHERE `transaction_id` = v_debit_txn_id;
+
+    INSERT INTO `transactions` (`txn_ref`, `wallet_id`, `type`, `amount`, `fee`, `currency`, `status`, `related_wallet_id`, `parent_transaction_id`, `description`, `prev_hash`, `row_hash`, `created_at`)
+    VALUES (v_receiver_txn_ref, p_receiver_wallet_id, 'TRANSFER_CREDIT', p_amount, 0.00, 'INR', 'SUCCESS', p_sender_wallet_id, v_debit_txn_id, p_note, v_debit_row_hash, REPEAT('0', 64), v_created_at);
+
+    SET v_credit_txn_id = LAST_INSERT_ID();
+    SET v_credit_row_hash = SHA2(CONCAT_WS('|', v_credit_txn_id, p_receiver_wallet_id, CAST(p_amount AS DECIMAL(15, 2)), 'INR', 'TRANSFER_CREDIT', DATE_FORMAT(v_created_at, '%Y-%m-%d %H:%i:%s'), v_debit_row_hash), 256);
+
+    UPDATE `transactions`
+    SET `row_hash` = v_credit_row_hash
+    WHERE `transaction_id` = v_credit_txn_id;
 
     COMMIT;
 
